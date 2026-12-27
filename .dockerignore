@@ -1,0 +1,7 @@
+.git
+.env
+fsb.env
+*.session*
+*.db*
+logs
+dist

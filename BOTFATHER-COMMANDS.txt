@@ -1,0 +1,8 @@
+start - 🚀 Welcome to Stark Cloud
+help - 📖 View available commands
+files - 📂 Browse saved files
+search - 🔎 Search files by name
+recent - 🕘 View recent files
+web - 🌐 Open private dashboard
+share - 🔗 Generate a 24-hour share link
+request - 🔐 Request access

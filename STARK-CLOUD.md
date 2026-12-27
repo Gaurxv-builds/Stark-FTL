@@ -1,0 +1,34 @@
+# Stark Cloud — development candidate
+
+Based on EverythingSuckz/TG-FileStreamBot **v3.4.1** (upstream tree fc88ee496c3e300ee72afd1f130f52cbe893400b), AGPL-3.0. Upstream license and attribution retained. This package contains source and tests, **not a tested container image**. No real Telegram credentials, channel IDs, granted user IDs or live database are bundled.
+
+## Design
+Keep original LOG_CHANNEL as read-only legacy archive. Existing /stream/:messageID?hash=... links continue resolving there using the original hash length. New files go only to a distinct configured writable channel. Indexed references are keyed by channel and message; no file bytes are stored in SQLite. The existing Telegram streaming engine remains in use. Use /web to obtain a one-time five-minute Telegram login link. Login exchanges a random token for a secure, HTTP-only cookie; authorization is checked on every private request. /share ID explicitly creates a 24-hour transferable direct link. Revocation invalidates the user's session and issued shares for subsequent requests; existing active streams can finish. Historical legacy links remain shareable as before.
+
+## Commands
+- /files, /files PAGE (zero-based), /search NAME, /recent, /web, /share ID
+- /adduser then enter numeric ID within two minutes, or /adduser ID on|off
+- /permissions ID on|off, /removeuser ID, /users, /request, /requests, /reject ID
+- /channels, /addchannel CHANNEL_ID read|write, /storage CHANNEL_ID, /settings
+- /sync CHANNEL_ID FIRST_MESSAGE_ID LAST_MESSAGE_ID; /sync CHANNEL_ID resumes a stopped job from last checkpoint.
+- /stats (owner only).
+- New eligible channel posts are indexed from Telegram updates; if updates are missed during downtime, run /sync. Import batches are rate limited and idempotent. /sync must be given upper and lower message IDs, not a whole-channel history call. A deleted/unavailable item is not silently copied; verify source access. Photos may show unknown size until served; only supported document/photo messages are catalogued.
+
+## Telegram presentation
+- /start and /help welcome the user by username (or first name), show commands appropriate to their role, and include Gaurxv Verse branding. Unauthorized users see the access request command only.
+- Upload responses and /share use a filename, formatted file size, direct download URL, and two inline URL buttons for stream and download. Private links still require /web sign-in; only explicit /share links are transferable. A stream button opens the media URL; playback depends on the browser and media format.
+- BOTFATHER-COMMANDS.txt is the ready-to-paste standard menu. Owner commands appear in the owner welcome only; access remains validated server-side.
+
+## Setup and release
+1. Run `go test ./...` and `go vet ./...` with Go 1.25+ and dependencies. CI workflow runs both and builds a container. Verify against mock Telegram tests.
+2. Use a separate test bot, test archive and writable channel, and a public HTTPS endpoint. Verify log-in, unauthorized access, owner-only edits, revoke, same message ID across two channels, old links with old HASH_LENGTH, medium and 4 GB files, interrupted streams, range/seek, channel access, dedupe, and imports. Do not run two bots using the live token.
+3. Publish a pinned, successfully tested image to an authorized registry. Publish corresponding source to all network users of the modified software and set CLOUD_SOURCE_URL to the exact source release. No credentials in code or CI. Do not run the bundled upstream auto-upgrade command or scripts; this is a custom fork.
+4. Preserve the existing Altare app's image digest and settings, backup private state, and set permanent data folder /data. Add CLOUD_STORAGE_CHANNEL, CLOUD_INITIAL_UPLOAD_USERS, CLOUD_DB_PATH, CLOUD_SOURCE_URL and OWNER_ID via Altare Variables. Keep existing LOG_CHANNEL, HOST, API_ID, API_HASH, BOT_TOKEN and HASH_LENGTH unchanged. Do not configure USER_SESSION or worker tokens. Pin the new image digest; disable automatic updates.
+5. After cutover, confirm working Telegram authentication and root health, then /sync for archive and new storage. Verify the owner and initial allowlisted user through the bot or /web. If health/permissions/import checks fail, roll back to the original image + settings. No archive content is deleted during this process.
+
+## Known limitations / verification gates
+- No Go compiler, Go module download or Docker daemon in this execution environment. These source changes have not been compiled; CI and live testing are mandatory before deployment.
+- Peer access for historical messages depends on Telegram permissions and access-hash availability; an admin channel update may be needed to populate the bot's peer cache. No personal account session is needed by the design.
+- This version uses command-based access requests (not inline approval buttons). The dashboard is a server-rendered paginated file listing; channel and user administration is through Telegram commands. No web uploads, only Telegram uploads. Search covers indexed metadata, not unindexed history.
+- New private links intentionally require a dashboard session; explicitly issued share links are public to holders until expiry/revocation. Legacy links remain publicly usable by holders. Revocation blocks new requests rather than aborting an existing transfer.
+- Concurrent streams and scanning are bounded, but RAM/CPU and a 4 GB transfer are not benchmarked. Automatic backlog resume requires owner /sync; scan cursor persists. Do not use public indexing for protected content.

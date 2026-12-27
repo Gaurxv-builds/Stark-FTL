@@ -1,0 +1,225 @@
+package utils
+
+import (
+	"EverythingSuckz/fsb/config"
+	"EverythingSuckz/fsb/internal/cache"
+	"EverythingSuckz/fsb/internal/types"
+	"context"
+	"errors"
+	"fmt"
+	"math/rand"
+	"strings"
+
+	"github.com/celestix/gotgproto"
+	"github.com/celestix/gotgproto/ext"
+	"github.com/celestix/gotgproto/storage"
+	"github.com/gotd/td/constant"
+	"github.com/gotd/td/tg"
+	"go.uber.org/zap"
+)
+
+// https://stackoverflow.com/a/70802740/15807350
+func Contains[T comparable](s []T, e T) bool {
+	for _, v := range s {
+		if v == e {
+			return true
+		}
+	}
+	return false
+}
+
+// IsClientDisconnectError checks if the error is due to client disconnecting
+// e.g. user seeking in video, stopping playback, or network issues on client side
+func IsClientDisconnectError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return true
+	}
+	errStr := err.Error()
+	return strings.Contains(errStr, "connection was aborted") ||
+		strings.Contains(errStr, "connection reset by peer") ||
+		strings.Contains(errStr, "broken pipe") ||
+		strings.Contains(errStr, "forcibly closed")
+}
+
+// telegram helper functions
+// TODO: move these to a separate package if they grow too large
+
+func GetTGMessage(ctx context.Context, client *gotgproto.Client, messageID int) (*tg.Message, error) {
+ return GetChannelMessage(ctx,client,config.ValueOf.LogChannelID,messageID)
+}
+
+func GetChannelMessage(ctx context.Context, client *gotgproto.Client, channelID int64, messageID int) (*tg.Message,error) {
+ messages,err:=GetChannelMessages(ctx,client.API(),client.PeerStorage,channelID,[]int{messageID})
+ if err!=nil{return nil,err}
+ for _,m:=range messages {if m.ID==messageID{return m,nil}}
+ return nil,fmt.Errorf("file not found")
+}
+
+func GetChannelMessages(ctx context.Context, api *tg.Client, peers *storage.PeerStorage, channelID int64, ids []int) ([]*tg.Message,error) {
+ channel,err:=GetChannelPeer(ctx,api,peers,channelID);if err!=nil{return nil,err}
+ inputs:=make([]tg.InputMessageClass,0,len(ids))
+ for _,id:=range ids{inputs=append(inputs,&tg.InputMessageID{ID:id})}
+ res,err:=api.ChannelsGetMessages(ctx,&tg.ChannelsGetMessagesRequest{Channel:channel,ID:inputs})
+ if err!=nil{return nil,err}
+ var raw []tg.MessageClass
+ switch v:=res.(type){
+ case *tg.MessagesChannelMessages: raw=v.Messages
+ case *tg.MessagesMessages: raw=v.Messages
+ case *tg.MessagesMessagesSlice: raw=v.Messages
+ default:return nil,fmt.Errorf("unexpected message response")
+ }
+ var out []*tg.Message
+ for _,v:=range raw{if m,ok:=v.(*tg.Message);ok{out=append(out,m)}}
+ return out,nil
+}
+
+func FileFromMedia(media tg.MessageMediaClass) (*types.File, error) {
+	switch media := media.(type) {
+	case *tg.MessageMediaDocument:
+		document, ok := media.Document.AsNotEmpty()
+		if !ok {
+			return nil, fmt.Errorf("unexpected type %T", media)
+		}
+		var fileName string
+		for _, attribute := range document.Attributes {
+			if name, ok := attribute.(*tg.DocumentAttributeFilename); ok {
+				fileName = name.FileName
+				break
+			}
+		}
+		return &types.File{
+			Location: document.AsInputDocumentFileLocation(),
+			FileSize: document.Size,
+			FileName: fileName,
+			MimeType: document.MimeType,
+			ID:       document.ID,
+			DC:       document.DCID,
+		}, nil
+	case *tg.MessageMediaPhoto:
+		photo, ok := media.Photo.AsNotEmpty()
+		if !ok {
+			return nil, fmt.Errorf("unexpected type %T", media)
+		}
+		sizes := photo.Sizes
+		if len(sizes) == 0 {
+			return nil, errors.New("photo has no sizes")
+		}
+		photoSize := sizes[len(sizes)-1]
+		size, ok := photoSize.AsNotEmpty()
+		if !ok {
+			return nil, errors.New("photo size is empty")
+		}
+		location := new(tg.InputPhotoFileLocation)
+		location.ID = photo.GetID()
+		location.AccessHash = photo.GetAccessHash()
+		location.FileReference = photo.GetFileReference()
+		location.ThumbSize = size.GetType()
+		return &types.File{
+			Location: location,
+			FileSize: 0, // caller should judge if this is a photo or not
+			FileName: fmt.Sprintf("photo_%d.jpg", photo.GetID()),
+			MimeType: "image/jpeg",
+			ID:       photo.GetID(),
+			DC:       photo.GetDCID(),
+		}, nil
+	}
+	return nil, fmt.Errorf("unexpected type %T", media)
+}
+
+func FileFromMessage(ctx context.Context, client *gotgproto.Client, messageID int) (*types.File, error) {
+ return FileFromChannelMessage(ctx,client,config.ValueOf.LogChannelID,messageID)
+}
+
+func FileFromChannelMessage(ctx context.Context, client *gotgproto.Client, channelID int64,messageID int) (*types.File,error) {
+ key:=fmt.Sprintf("file:%d:%d:%d",channelID,messageID,client.Self.ID)
+	log := Logger.Named("GetMessageMedia")
+	var cachedMedia types.File
+	err := cache.GetCache().Get(key, &cachedMedia)
+	if err == nil {
+		log.Debug("Using cached media message properties", zap.Int("messageID", messageID), zap.Int64("clientID", client.Self.ID))
+		return &cachedMedia, nil
+	}
+	log.Debug("Fetching file properties from message ID", zap.Int("messageID", messageID), zap.Int64("clientID", client.Self.ID))
+	message, err := GetChannelMessage(ctx, client, channelID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	file, err := FileFromMedia(message.Media)
+	if err != nil {
+		return nil, err
+	}
+	err = cache.GetCache().Set(
+		key,
+		file,
+		3600,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
+func GetLogChannelPeer(ctx context.Context, api *tg.Client, peerStorage *storage.PeerStorage) (*tg.InputChannel, error) {
+ return GetChannelPeer(ctx,api,peerStorage,config.ValueOf.LogChannelID)
+}
+
+func GetChannelPeer(ctx context.Context, api *tg.Client, peerStorage *storage.PeerStorage, channelID int64) (*tg.InputChannel,error) {
+	// channels are stored with the -100 prefix
+	var peerID constant.TDLibPeerID
+	peerID.Channel(channelID)
+	cachedInputPeer := peerStorage.GetInputPeerById(int64(peerID))
+
+	switch peer := cachedInputPeer.(type) {
+	case *tg.InputPeerEmpty:
+		break
+	case *tg.InputPeerChannel:
+		return &tg.InputChannel{
+			ChannelID:  peer.ChannelID,
+			AccessHash: peer.AccessHash,
+		}, nil
+	default:
+		return nil, errors.New("unexpected type of input peer")
+	}
+	inputChannel := &tg.InputChannel{
+		ChannelID: channelID,
+	}
+	channels, err := api.ChannelsGetChannels(ctx, []tg.InputChannelClass{inputChannel})
+	if err != nil {
+		return nil, err
+	}
+	if len(channels.GetChats()) == 0 {
+		return nil, errors.New("no channels found")
+	}
+	channel, ok := channels.GetChats()[0].(*tg.Channel)
+	if !ok {
+		return nil, errors.New("type assertion to *tg.Channel failed")
+	}
+	// Bruh, I literally have to call library internal functions at this point
+	peerStorage.AddPeer(channel.GetID(), channel.AccessHash, storage.TypeChannel, "")
+	return channel.AsInput(), nil
+}
+
+func ForwardMessages(ctx *ext.Context, fromChatId, toChatId int64, messageID int) (*tg.Updates, error) {
+	fromPeer := ctx.PeerStorage.GetInputPeerById(fromChatId)
+	if fromPeer.Zero() {
+		return nil, fmt.Errorf("fromChatId: %d is not a valid peer", fromChatId)
+	}
+	toPeer, err := GetChannelPeer(ctx, ctx.Raw, ctx.PeerStorage,toChatId)
+	if err != nil {
+		return nil, err
+	}
+	update, err := ctx.Raw.MessagesForwardMessages(ctx, &tg.MessagesForwardMessagesRequest{
+		RandomID: []int64{rand.Int63()},
+		FromPeer: fromPeer,
+		ID:       []int{messageID},
+		ToPeer:   &tg.InputPeerChannel{ChannelID: toPeer.ChannelID, AccessHash: toPeer.AccessHash},
+	})
+	if err != nil {
+		return nil, err
+	}
+	result,ok:=update.(*tg.Updates);if !ok{return nil,errors.New("unexpected forward response")}
+ return result,nil
+}

@@ -1,0 +1,45 @@
+package commands
+
+import (
+	"strings"
+	"testing"
+
+	"EverythingSuckz/fsb/internal/cloud"
+	"github.com/gotd/td/tg"
+)
+
+func TestWelcomeRoles(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		allowed, upload, owner bool
+		want, absent string
+	}{
+		{"guest", false, false, false, "/request", "/files"},
+		{"reader", true, false, false, "Read-only", "Send or forward"},
+		{"uploader", true, true, false, "Upload enabled", "/adduser"},
+		{"owner", true, true, true, "/adduser", "Access: Authorized"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := welcomeText("Stark",tc.allowed,tc.upload,tc.owner,"https://example.com/source")
+			if !strings.Contains(got,"Stark") || !strings.Contains(got,brandFooter) || !strings.Contains(got,tc.want) || strings.Contains(got,tc.absent) || !strings.Contains(got,"https://example.com/source") {
+				t.Fatalf("Unexpected welcome: %s",got)
+			}
+		})
+	}
+}
+
+func TestFilePresentation(t *testing.T) {
+	f := cloud.File{ID: 17, Name: "video.mkv", Size: 4*1024*1024*1024}
+	for _, shared := range []bool{false,true} {
+		link := "https://example.com/cloud/file/17"
+		if shared { link = "https://example.com/cloud/share/example" }
+		text, keyboard := filePresentation(f,link,shared)
+		if !strings.Contains(text, "4.00 GB") || !strings.Contains(text,link+"?d=true") { t.Fatal(text) }
+		if strings.Contains(text,"Anyone with this link") != shared { t.Fatal(text) }
+		if len(keyboard.Rows)!=1 || len(keyboard.Rows[0].Buttons)!=2 { t.Fatal("Expected two buttons") }
+		for i, want := range []string{link,link+"?d=true"} {
+			btn,ok := keyboard.Rows[0].Buttons[i].(*tg.KeyboardButtonURL)
+			if !ok || btn.URL!=want { t.Fatalf("Button %d invalid",i) }
+		}
+	}
+}
