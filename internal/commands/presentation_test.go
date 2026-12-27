@@ -37,7 +37,7 @@ func TestFilePresentation(t *testing.T) {
 		if !strings.Contains(text, "4.00 GB") || !strings.Contains(text,link+"?d=true") { t.Fatal(text) }
 		if strings.Contains(text,"Anyone with this link") != shared { t.Fatal(text) }
 		if len(keyboard.Rows)!=1 || len(keyboard.Rows[0].Buttons)!=2 { t.Fatal("Expected two buttons") }
-		for i, want := range []string{link,link+"?d=true"} {
+		for i, want := range []string{link+"?watch=true",link+"?d=true"} {
 			btn,ok := keyboard.Rows[0].Buttons[i].(*tg.KeyboardButtonURL)
 			if !ok || btn.URL!=want { t.Fatalf("Button %d invalid",i) }
 		}
