@@ -42,7 +42,7 @@ func cloudCommand(ctx *ext.Context,u *ext.Update)error{
  switch cmd{
  case "web":
   token,e:=s.Token(id,"login",0,5*time.Minute);if e!=nil{reply(ctx,u,"Unable to create login.");break}
-  reply(ctx,u,config.ValueOf.Host+"/cloud/login#"+token+"\nOne-time link expires after five minutes. Never share it.")
+  reply(ctx,u,strings.TrimRight(config.ValueOf.Host,"/")+"/cloud/login#"+token+"\nOne-time link expires after five minutes. Never share it.")
  case "files","search","recent":
   q:="";page:=0
   if cmd=="search"{q=strings.Join(args," ")}else if len(args)>0{page=int(parseID(args[0]));if page<0{page=0}}
@@ -54,7 +54,7 @@ func cloudCommand(ctx *ext.Context,u *ext.Update)error{
   if len(args)!=1{reply(ctx,u,"Usage: /share FILE_ID (anyone with the link can access for 24 hours)");break}
   f,e:=s.File(parseID(args[0]));if e!=nil{reply(ctx,u,"File not found.");break}
   token,e:=s.Token(id,"share",f.ID,24*time.Hour);if e!=nil{reply(ctx,u,"Unable to create link.");break}
-  replyFileCard(ctx,u,f,strings.TrimRight(config.ValueOf.Host,"/")+"/cloud/share/"+token,true)
+  replyFileCard(ctx,u,f,strings.TrimRight(config.ValueOf.Host,"/")+cloud.SharePath(token,f),true)
  default:
   if !owner{reply(ctx,u,"Only the owner can manage users and channels.");return dispatcher.EndGroups}
   switch cmd{

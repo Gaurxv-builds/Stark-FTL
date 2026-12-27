@@ -16,7 +16,15 @@ func TestCloudPrivateRoutes(t *testing.T){
  cloud.DB=s;defer func(){s.Close();cloud.DB=nil}()
  config.ValueOf.Host="https://example.invalid"
  gin.SetMode(gin.TestMode);r:=gin.New();Load(zap.NewNop(),r)
- req:=httptest.NewRequest("GET","/cloud/file/1",nil);w:=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=401{t.Fatalf("got %d",w.Code)}
+ for _,method:=range []string{"GET","HEAD"} {
+  for _,path:=range []string{"/cloud/file/1","/cloud/file/1/Example%20File.pdf"} {
+   req:=httptest.NewRequest(method,path,nil);w:=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=401{t.Fatalf("%s %s got %d",method,path,w.Code)}
+  }
+  for _,path:=range []string{"/cloud/share/invalid","/cloud/share/invalid/Example%20File.pdf"} {
+   req:=httptest.NewRequest(method,path,nil);w:=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=403{t.Fatalf("%s %s got %d",method,path,w.Code)}
+  }
+ }
+ req:=httptest.NewRequest("GET","/cloud/file/1",nil);w:=httptest.NewRecorder()
  req=httptest.NewRequest("GET","/cloud/",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=303{t.Fatalf("got %d",w.Code)}
  token,e:=s.Token(22,"login",0,time.Minute);if e!=nil{t.Fatal(e)}
  call:=func(origin string)*httptest.ResponseRecorder{req:=httptest.NewRequest("POST","/cloud/login",strings.NewReader("token="+token));req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Origin",origin);w:=httptest.NewRecorder();r.ServeHTTP(w,req);return w}
