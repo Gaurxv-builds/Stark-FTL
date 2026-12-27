@@ -20,6 +20,8 @@ var loginHTML string
 var dashboardTemplate=template.Must(template.New("dashboard").Funcs(template.FuncMap{"filePath":cloud.FilePath}).Parse(dashboard))
 //go:embed player.html
 var playerHTML string
+//go:embed player-tracks.js
+var playerTracksJS string
 var playerTemplate=template.Must(template.New("player").Parse(playerHTML))
 var downloadSlots=make(chan struct{},3)
 
@@ -39,6 +41,7 @@ func(e *allRoutes) LoadCloud(r *Route){
  g.StaticFile("/assets/video.min.js","/opt/stark-player/video.min.js")
  g.StaticFile("/assets/video-js.min.css","/opt/stark-player/video-js.min.css")
  g.StaticFile("/assets/LICENSE","/opt/stark-player/LICENSE")
+ g.GET("/assets/player-tracks.js",func(c *gin.Context){c.Data(200,"application/javascript; charset=utf-8",[]byte(playerTracksJS))})
  g.GET("/login",func(c *gin.Context){c.Data(200,"text/html; charset=utf-8",[]byte(loginHTML))})
  g.POST("/login",func(c *gin.Context){
   if !sameOrigin(c){c.Status(403);return}
@@ -60,6 +63,10 @@ func(e *allRoutes) LoadCloud(r *Route){
  g.HEAD("/file/:id",privateFile)
  g.GET("/file/:id/:filename",privateFile)
  g.HEAD("/file/:id/:filename",privateFile)
+ g.GET("/link/:token",publicFile)
+ g.HEAD("/link/:token",publicFile)
+ g.GET("/link/:token/:filename",publicFile)
+ g.HEAD("/link/:token/:filename",publicFile)
  g.GET("/share/:token",shareFile)
  g.HEAD("/share/:token",shareFile)
  g.GET("/share/:token/:filename",shareFile)
@@ -88,18 +95,22 @@ func dashboardPage(c *gin.Context){
 func privateFile(c *gin.Context){
  if _,ok:=session(c);!ok{c.String(401,"Sign in using /web in Telegram.");return}
  id,e:=strconv.ParseInt(c.Param("id"),10,64);if e!=nil{c.Status(400);return}
- streamIndexed(c,id,"")
+ streamIndexed(c,id,"","private")
 }
 func shareFile(c *gin.Context){
  _,file,e:=cloud.DB.Verify(c.Param("token"),"share");if e!=nil{c.Status(403);return}
- streamIndexed(c,file,c.Param("token"))
+ streamIndexed(c,file,c.Param("token"),"temporary")
 }
-func streamIndexed(c *gin.Context,id int64,token string){
+func publicFile(c *gin.Context){
+ id,e:=cloud.DB.ResolvePublicLink(c.Param("token"));if e!=nil{c.Status(404);return}
+ streamIndexed(c,id,c.Param("token"),"public")
+}
+func streamIndexed(c *gin.Context,id int64,token,access string){
  f,e:=cloud.DB.File(id);if e!=nil{c.Status(404);return}
  if c.Request.Method=="GET"&&c.Query("watch")=="true"&&c.Query("d")!="true"&&strings.HasPrefix(streamMIME(f.MIME,f.Name),"video/"){
-  raw:=cloud.FilePath(f);if token!=""{raw=cloud.SharePath(token,f)}
+  raw:=cloud.FilePath(f);if access=="temporary"{raw=cloud.SharePath(token,f)}else if access=="public"{raw=cloud.PublicPath(token,f)}
   c.Header("Content-Type","text/html; charset=utf-8")
-  data:=struct{Name,Size,Raw string;Shared bool}{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,token!=""}
+  data:=struct{Name,Size,Raw,Access string}{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,access}
   if e=playerTemplate.Execute(c.Writer,data);e!=nil{_ = e}
   return
  }
