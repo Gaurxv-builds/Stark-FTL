@@ -1,0 +1,64 @@
+name: Stark Cloud validation
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      import_archive:
+        description: Import the reviewed source archive into main
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  import-source:
+    if: (github.event_name == 'push' && github.actor == 'Gaurxv-builds' && github.event.head_commit.message == 'Enable Stark Cloud import and validation') || (github.event_name == 'workflow_dispatch' && inputs.import_archive)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Import reviewed source archive
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile
+          from pathlib import Path
+          archive = Path('stark-cloud-source.zip')
+          if not archive.exists():
+              raise SystemExit('No reviewed archive to import')
+          with zipfile.ZipFile(archive) as z:
+              for entry in z.infolist():
+                  if entry.is_dir():
+                      continue
+                  p = pathlib.PurePosixPath(entry.filename)
+                  if p.is_absolute() or p.parts[0] != 'stark-cloud' or '..' in p.parts or '.git' in p.parts:
+                      raise ValueError('Unexpected archive path')
+                  relative = Path(*p.parts[1:])
+                  if relative.parts[0] == '.github':
+                      continue
+                  relative.parent.mkdir(parents=True, exist_ok=True)
+                  relative.write_bytes(z.read(entry))
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm stark-cloud-source.zip
+          git add -A
+          git commit -m 'Import reviewed Stark Cloud source tree'
+          git push origin HEAD:main
+  test:
+    needs: import-source
+    if: always() && (needs.import-source.result == 'success' || needs.import-source.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test ./...
+      - run: go vet ./...
+      - run: docker build -t stark-cloud:ci .
