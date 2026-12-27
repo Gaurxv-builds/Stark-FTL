@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Name}} · Stark Cloud</title>
+<link rel="stylesheet" href="/cloud/assets/video-js.min.css">
+<style>
+:root{color-scheme:dark;--bg:#0e1018;--panel:#191c29;--edge:#303448;--text:#f4f5ff;--muted:#a8aec2;--accent:#a6acff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+header{border-bottom:1px solid var(--edge);padding:18px max(20px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--accent)}
+header strong{font-size:20px;letter-spacing:-.5px}a{color:var(--accent)}main{max-width:1160px;margin:auto;padding:22px 20px 54px}
+.stage{background:#000;border:1px solid var(--edge);overflow:hidden;border-radius:16px;aspect-ratio:16/9}
+.stage video,.stage .video-js{width:100%;height:100%;object-fit:contain}
+h1{font-size:clamp(20px,3vw,30px);margin:22px 0 6px;overflow-wrap:anywhere}.meta,footer{color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0}
+.actions a,.actions button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:12px 16px;color:var(--text);border:1px solid var(--edge);border-radius:10px;background:var(--panel);font:inherit;cursor:pointer}
+.actions .primary{background:#676dde;border-color:#676dde;color:white}
+.notice{border:1px solid var(--edge);padding:14px 16px;border-radius:12px;line-height:1.5;color:var(--muted)}.notice.error{color:#ffcdad;border-color:#a86447}
+footer{margin-top:32px;font-size:12px}.vjs-big-play-centered .vjs-big-play-button{background:#6069d9cc;border:0}
+@media(max-width:560px){main{padding:16px 12px 36px}.stage{border-radius:10px}header{padding:15px 12px}}
+</style>
+</head>
+<body><header><strong>◈ Stark Cloud</strong>{{if not .Shared}}<a href="/cloud/">My library</a>{{else}}<span>Shared file</span>{{end}}</header>
+<main>
+<div class="stage"><video id="stark-video" class="video-js vjs-big-play-centered" controls playsinline preload="metadata" src="{{.Raw}}"></video></div>
+<h1>{{.Name}}</h1><div class="meta">{{.Size}} · {{if .Shared}}Temporary share{{else}}Private file{{end}}</div>
+<div class="actions"><a class="primary" href="{{.Raw}}?d=true">↓ Download</a><a id="raw" href="{{.Raw}}">Open raw stream</a><button id="copy" type="button">Copy stream link</button></div>
+<p id="notice" class="notice" role="status">Use playback controls to seek, change speed or go fullscreen. If your browser cannot decode this file, download it or open the raw stream in a compatible player. Private streams require a signed-in browser; use /share for an external player.</p>
+<footer>✨ ᴘᴏᴡᴇʀᴇᴅ ʙʏ ɢᴀᴜʀxᴠ ᴠᴇʀꜱᴇ · <a href="https://github.com/videojs/video.js" rel="noreferrer">Video.js</a></footer>
+</main><script src="/cloud/assets/video.min.js"></script><script>
+const video=document.getElementById('stark-video'),notice=document.getElementById('notice');
+const fail=()=>{notice.classList.add('error');notice.textContent='Playback could not start. Check that your session/share is still valid. This browser may not support the video codec or container (such as MKV, HEVC or DTS). Try Download or Open raw stream in a compatible player.'};
+video.addEventListener('error',fail);
+try{if(window.videojs){const player=videojs(video,{playbackRates:[0.5,0.75,1,1.25,1.5,2],preload:'metadata',html5:{vhs:{overrideNative:false}}});player.on('error',fail)}}catch(e){video.controls=true}
+document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById('raw').href);notice.textContent='Stream link copied.'}catch(e){notice.textContent='Copy failed. Use the Open raw stream link.'}};
+</script></body></html>

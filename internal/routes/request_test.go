@@ -194,3 +194,11 @@ func TestBadRequestsAreRejected(t *testing.T) {
 		})
 	}
 }
+
+func TestRangeNotSatisfiableHeader(t *testing.T) {
+ server,_,_:=movieServer(t)
+ res,_:=get(t,http.MethodGet,server.URL+movieLink,"bytes=9999999-")
+ if res.StatusCode!=416||res.Header.Get("Content-Range")!="bytes */3145851"{
+  t.Fatalf("got %d %q",res.StatusCode,res.Header.Get("Content-Range"))
+ }
+}

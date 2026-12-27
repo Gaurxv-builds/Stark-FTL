@@ -33,7 +33,7 @@ func filePresentation(f cloud.File, link string, shared bool) (string, *tg.Reply
 	body := fmt.Sprintf("⛓️‍💥 ᴅᴏᴡɴʟᴏᴀᴅ / ꜱᴛʀᴇᴀᴍ ʟɪɴᴋꜱ\n\n📝 ꜰɪʟᴇɴᴀᴍᴇ: %s\n📂 ꜱɪᴢᴇ: %s\n\n🔰 ᴅᴅʟ: %s\n\n%s\n\n%s", name, size, download, access, brandFooter)
 	return body, &tg.ReplyInlineMarkup{Rows: []tg.KeyboardButtonRow{
 		{Buttons: []tg.KeyboardButtonClass{
-			&tg.KeyboardButtonURL{Text: "🌐 ꜱᴛʀᴇᴀᴍ", URL: link},
+			&tg.KeyboardButtonURL{Text: "🌐 ꜱᴛʀᴇᴀᴍ", URL: link + "?watch=true"},
 			&tg.KeyboardButtonURL{Text: "💾 ᴅᴏᴡɴʟᴏᴀᴅ", URL: download},
 		}},
 	}}

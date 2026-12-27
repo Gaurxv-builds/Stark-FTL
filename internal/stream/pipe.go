@@ -86,7 +86,7 @@ func NewStreamPipe(
 		end:        end,
 		blockSize:  blockSize,
 		totalBytes: totalBytes,
-		blockQueue: make(chan chan blockResult, config.ValueOf.StreamBufferCount+config.ValueOf.StreamConcurrency),
+		blockQueue: make(chan chan blockResult, min(max(config.ValueOf.StreamBufferCount,1),8)+min(max(config.ValueOf.StreamConcurrency,1),4)),
 	}
 
 	// start prefetching in background
@@ -169,7 +169,7 @@ func (p *StreamPipe) prefetch() {
 
 	alignedStart := p.start - (p.start % p.blockSize)
 	totalBlocks := (p.end-alignedStart)/p.blockSize + 1
-	slots := make(chan struct{}, config.ValueOf.StreamConcurrency)
+	slots := make(chan struct{}, min(max(config.ValueOf.StreamConcurrency,1),4))
 
 	for n := range totalBlocks {
 		result := make(chan blockResult, 1)

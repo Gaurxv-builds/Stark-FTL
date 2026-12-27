@@ -4,6 +4,7 @@ import (
 	"EverythingSuckz/fsb/internal/bot"
  "EverythingSuckz/fsb/config"
  "mime"
+ "path/filepath"
  "strings"
 	"EverythingSuckz/fsb/internal/stats"
 	"EverythingSuckz/fsb/internal/stream"
@@ -15,7 +16,6 @@ import (
 	"strconv"
 
 	"github.com/gotd/td/tg"
-	range_parser "github.com/quantumsheep/range-parser"
 	"go.uber.org/zap"
 
 	"github.com/gin-gonic/gin"
@@ -65,89 +65,96 @@ func serveFile(ctx *gin.Context,channel int64,messageID int,authHash string,expe
  ctx.Header("Referrer-Policy","no-referrer")
 	reqCtx = bot.WithFileDC(reqCtx, file.DC)
 
-	// for photo messages
-	if _,photo:=file.Location.(*tg.InputPhotoFileLocation);photo {
-		res, err := worker.Client.API().UploadGetFile(reqCtx, &tg.UploadGetFileRequest{
-			Location: file.Location,
-			Offset:   0,
-			Limit:    1024 * 1024,
-		})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		result, ok := res.(*tg.UploadFile)
-		if !ok {
-			http.Error(w, "unexpected response", http.StatusInternalServerError)
-			return
-		}
-		fileBytes := result.GetBytes()
-		disposition:="inline";if ctx.Query("d")=="true"{disposition="attachment"}
- ctx.Header("Content-Disposition",fileDisposition(disposition,file.FileName))
- ctx.Header("Content-Length",strconv.Itoa(len(fileBytes)))
- ctx.Header("Content-Type","image/jpeg")
-		if r.Method != "HEAD" {
-			ctx.Data(http.StatusOK, "image/jpeg", fileBytes)
-			stats.AddBytes(w.Size())
-		}
-		return
-	}
+ // Telegram photos are small; document streams never buffer the entire file.
+ if _,photo:=file.Location.(*tg.InputPhotoFileLocation);photo {
+  res,err:=worker.Client.API().UploadGetFile(reqCtx,&tg.UploadGetFileRequest{
+   Location:file.Location,Offset:0,Limit:1024*1024,
+  })
+  if err!=nil{http.Error(w,"Photo unavailable",http.StatusBadGateway);return}
+  result,ok:=res.(*tg.UploadFile);if !ok{http.Error(w,"Photo unavailable",http.StatusBadGateway);return}
+  data:=result.GetBytes()
+  start,end,status,ok:=streamHeaders(ctx,int64(len(data)),"image/jpeg",file.FileName)
+  if !ok{return}
+  ctx.Status(status)
+  if r.Method!="HEAD"&&len(data)>0{n,_:=w.Write(data[start:end+1]);stats.AddBytes(n)}
+  return
+ }
 
-if file.FileSize==0{ctx.Header("Content-Length","0");ctx.Header("Content-Disposition",fileDisposition("attachment",file.FileName));ctx.Status(200);return}
- ctx.Header("Accept-Ranges", "bytes")
-	var start, end int64
-	rangeHeader := r.Header.Get("Range")
+ mimeType:=streamMIME(file.MimeType,file.FileName)
+ start,end,status,ok:=streamHeaders(ctx,file.FileSize,mimeType,file.FileName)
+ if !ok{return}
+ contentLength:=end-start+1
+ if r.Method=="HEAD"||contentLength==0{ctx.Status(status);return}
 
-	if rangeHeader == "" {
-		start = 0
-		end = file.FileSize - 1
-		w.WriteHeader(http.StatusOK)
-	} else {
-		ranges, err := range_parser.Parse(file.FileSize, r.Header.Get("Range"))
-		if err != nil || len(ranges)!=1 {
-			http.Error(w, "invalid range", http.StatusBadRequest)
-			return
-		}
-		start = ranges[0].Start
-		end = ranges[0].End
-		ctx.Header("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, file.FileSize))
-		log.Info("Content-Range", zap.Int64("start", start), zap.Int64("end", end), zap.Int64("fileSize", file.FileSize))
-		w.WriteHeader(http.StatusPartialContent)
-	}
+ pipe,err:=stream.NewStreamPipe(reqCtx,worker.Client,file.Location,start,end,log)
+ if err!=nil{
+  streamFailed=true
+  w.Header().Del("Content-Length");w.Header().Del("Content-Range");w.Header().Del("Content-Disposition")
+  http.Error(w,"Stream unavailable",http.StatusBadGateway);return
+ }
+ defer pipe.Close()
+ ctx.Status(status)
+ if _,err=io.CopyN(stats.Writer{Writer:w},pipe,contentLength);err!=nil{
+  if !utils.IsClientDisconnectError(err){
+   log.Error("Error while copying stream",zap.Error(err));streamFailed=true
+   if !w.Written(){
+    w.Header().Del("Content-Length");w.Header().Del("Content-Range");w.Header().Del("Content-Disposition")
+    http.Error(w,"Stream temporarily unavailable",http.StatusBadGateway)
+   }
+  }
+ }
+}
 
-	contentLength := end - start + 1
-	mimeType := file.MimeType
+// A single byte range is sufficient for browsers, seek and resume. Reject multi-range
+// requests rather than attempting unbounded multipart buffering.
+func singleRange(value string,size int64)(start,end int64,status int,ok bool){
+ if size<0{return 0,0,416,false}
+ if value==""{return 0,size-1,200,true}
+ if size==0||!strings.HasPrefix(value,"bytes="){return 0,0,416,false}
+ a,b,found:=strings.Cut(strings.TrimPrefix(value,"bytes="),"-")
+ if !found||strings.Contains(value,","){return 0,0,416,false}
+ number:=func(s string)(int64,bool){
+  if s==""{return 0,false}
+  for _,r:=range s{if r<'0'||r>'9'{return 0,false}}
+  n,e:=strconv.ParseInt(s,10,64);return n,e==nil
+ }
+ if a=="" {
+  n,valid:=number(b);if !valid||n==0{return 0,0,416,false}
+  return max(0,size-n),size-1,206,true
+ }
+ start,ok=number(a);if !ok||start>=size{return 0,0,416,false}
+ end=size-1
+ if b!=""{n,valid:=number(b);if !valid||n<start{return 0,0,416,false};end=min(n,end)}
+ return start,end,206,true
+}
 
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
+func streamHeaders(ctx *gin.Context,size int64,mimeType,name string)(start,end int64,status int,ok bool){
+ ctx.Header("Accept-Ranges","bytes")
+ value:=ctx.GetHeader("Range")
+ // No validator is emitted, so If-Range cannot be safely matched.
+ if ctx.GetHeader("If-Range")!=""{value=""}
+ start,end,status,ok=singleRange(value,size)
+ if !ok{ctx.Header("Content-Range",fmt.Sprintf("bytes */%d",max(size,0)));ctx.Status(416);return}
+ if status==206{ctx.Header("Content-Range",fmt.Sprintf("bytes %d-%d/%d",start,end,size))}
+ ctx.Header("Content-Type",mimeType)
+ ctx.Header("Content-Length",strconv.FormatInt(end-start+1,10))
+ disposition:="inline"
+ if ctx.Query("d")=="true"||!(strings.HasPrefix(mimeType,"video/")||strings.HasPrefix(mimeType,"audio/")||mimeType=="application/pdf"||mimeType=="image/jpeg"||mimeType=="image/png"||mimeType=="image/gif"||mimeType=="image/webp"){disposition="attachment"}
+ ctx.Header("Content-Disposition",fileDisposition(disposition,name))
+ return
+}
 
-	ctx.Header("Content-Type", mimeType)
-	ctx.Header("Content-Length", strconv.FormatInt(contentLength, 10))
-
-	disposition := "inline"
-
-	if ctx.Query("d") == "true" || !(strings.HasPrefix(mimeType,"video/")||strings.HasPrefix(mimeType,"audio/")||mimeType=="application/pdf"||mimeType=="image/jpeg"||mimeType=="image/png"||mimeType=="image/gif"||mimeType=="image/webp") {
-		disposition = "attachment"
-	}
-
-	ctx.Header("Content-Disposition", fileDisposition(disposition,file.FileName))
-
-	if r.Method != "HEAD" {
-		pipe, err := stream.NewStreamPipe(reqCtx, worker.Client, file.Location, start, end, log)
-		if err != nil {
-			log.Error("Failed to create stream pipe", zap.Error(err))
-			streamFailed = true
-			return
-		}
-		defer pipe.Close()
-		if _, err := io.CopyN(stats.Writer{Writer: w}, pipe, contentLength); err != nil {
-			if !utils.IsClientDisconnectError(err) {
-				log.Error("Error while copying stream", zap.Error(err))
-				streamFailed = true
-			}
-		}
-	}
+func streamMIME(declared,name string)string{
+ if declared!=""&&declared!="application/octet-stream"{return declared}
+ switch strings.ToLower(filepath.Ext(name)){
+ case ".mp4",".m4v":return "video/mp4"
+ case ".webm":return "video/webm"
+ case ".mkv":return "video/x-matroska"
+ case ".mov":return "video/quicktime"
+ case ".ogv":return "video/ogg"
+ case ".mp3":return "audio/mpeg"
+ }
+ return "application/octet-stream"
 }
 
 func fileDisposition(disposition,name string) string {
