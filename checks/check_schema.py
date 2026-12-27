@@ -27,3 +27,11 @@ with tempfile.TemporaryDirectory() as temp:
  assert db.execute('SELECT next_id,end_id FROM scans WHERE channel=101').fetchone()==(51,100)
  assert db.execute('SELECT upload FROM users WHERE id=22').fetchone()==(1,)
  print('PASS: persistent user and resume cursor on database reopen')
+ db.execute("PRAGMA foreign_keys=ON")
+ token='ab'*32
+ file_id=db.execute("SELECT id FROM files WHERE channel=202 AND msg=7").fetchone()[0]
+ db.execute("INSERT INTO public_links(file_id,token) VALUES(?,?)",(file_id,token))
+ assert db.execute("SELECT file_id FROM public_links WHERE token=?",(token,)).fetchone()==(file_id,)
+ db.execute("DELETE FROM files WHERE id=?",(file_id,))
+ assert db.execute("SELECT file_id FROM public_links WHERE token=?",(token,)).fetchone() is None
+ print('PASS: permanent link capability bound to file; cascades on media removal')
