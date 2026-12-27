@@ -40,7 +40,7 @@ func filePresentation(f cloud.File, link string, shared bool) (string, *tg.Reply
 }
 
 func replyFile(ctx *ext.Context, u *ext.Update, f cloud.File) {
-	link := fmt.Sprintf("%s/cloud/file/%d", strings.TrimRight(config.ValueOf.Host, "/"), f.ID)
+	link := strings.TrimRight(config.ValueOf.Host, "/") + cloud.FilePath(f)
 	replyFileCard(ctx, u, f, link, false)
 }
 
