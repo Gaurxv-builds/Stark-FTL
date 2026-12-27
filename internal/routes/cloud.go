@@ -4,6 +4,7 @@ import (
  "EverythingSuckz/fsb/config"
  "EverythingSuckz/fsb/internal/cloud"
  _ "embed"
+ "fmt"
  "html/template"
  "net/http"
  "os"
@@ -17,6 +18,9 @@ var dashboard string
 //go:embed login.html
 var loginHTML string
 var dashboardTemplate=template.Must(template.New("dashboard").Funcs(template.FuncMap{"filePath":cloud.FilePath}).Parse(dashboard))
+//go:embed player.html
+var playerHTML string
+var playerTemplate=template.Must(template.New("player").Parse(playerHTML))
 var downloadSlots=make(chan struct{},3)
 
 func(e *allRoutes) LoadCloud(r *Route){
@@ -27,9 +31,14 @@ func(e *allRoutes) LoadCloud(r *Route){
   c.Header("Referrer-Policy","no-referrer")
   c.Header("X-Content-Type-Options","nosniff")
   c.Header("X-Frame-Options","DENY")
-  c.Header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+  c.Header("Content-Security-Policy","default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
   c.Next()
  })
+ // Video.js assets are shipped inside the Docker image; no third-party scripts
+ // or share-token-bearing requests leave the user's domain.
+ g.StaticFile("/assets/video.min.js","/opt/stark-player/video.min.js")
+ g.StaticFile("/assets/video-js.min.css","/opt/stark-player/video-js.min.css")
+ g.StaticFile("/assets/LICENSE","/opt/stark-player/LICENSE")
  g.GET("/login",func(c *gin.Context){c.Data(200,"text/html; charset=utf-8",[]byte(loginHTML))})
  g.POST("/login",func(c *gin.Context){
   if !sameOrigin(c){c.Status(403);return}
@@ -56,7 +65,14 @@ func(e *allRoutes) LoadCloud(r *Route){
  g.GET("/share/:token/:filename",shareFile)
  g.HEAD("/share/:token/:filename",shareFile)
 }
-func sameOrigin(c *gin.Context)bool{return c.GetHeader("Origin")==strings.TrimRight(config.ValueOf.Host,"/")}
+func sameOrigin(c *gin.Context)bool{
+ origin:=c.GetHeader("Origin")
+ if origin==""{return false}
+ for _,allowed:=range append([]string{config.ValueOf.Host},strings.Split(os.Getenv("CLOUD_ALLOWED_ORIGINS"),",")...){
+  if origin==strings.TrimRight(strings.TrimSpace(allowed),"/"){return true}
+ }
+ return false
+}
 func session(c *gin.Context)(int64,bool){t,e:=c.Cookie("stark_session");if e!=nil{return 0,false};u,_,e:=cloud.DB.Verify(t,"session");return u,e==nil}
 func dashboardPage(c *gin.Context){
  uid,ok:=session(c);if !ok{c.Redirect(303,"/cloud/login");return}
@@ -72,13 +88,20 @@ func dashboardPage(c *gin.Context){
 func privateFile(c *gin.Context){
  if _,ok:=session(c);!ok{c.String(401,"Sign in using /web in Telegram.");return}
  id,e:=strconv.ParseInt(c.Param("id"),10,64);if e!=nil{c.Status(400);return}
- streamIndexed(c,id)
+ streamIndexed(c,id,"")
 }
 func shareFile(c *gin.Context){
  _,file,e:=cloud.DB.Verify(c.Param("token"),"share");if e!=nil{c.Status(403);return}
- streamIndexed(c,file)
+ streamIndexed(c,file,c.Param("token"))
 }
-func streamIndexed(c *gin.Context,id int64){
+func streamIndexed(c *gin.Context,id int64,token string){
  f,e:=cloud.DB.File(id);if e!=nil{c.Status(404);return}
+ if c.Request.Method=="GET"&&c.Query("watch")=="true"&&c.Query("d")!="true"&&strings.HasPrefix(streamMIME(f.MIME,f.Name),"video/"){
+  raw:=cloud.FilePath(f);if token!=""{raw=cloud.SharePath(token,f)}
+  c.Header("Content-Type","text/html; charset=utf-8")
+  data:=struct{Name,Size,Raw string;Shared bool}{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,token!=""}
+  if e=playerTemplate.Execute(c.Writer,data);e!=nil{_ = e}
+  return
+ }
  serveFile(c,f.Channel,f.Message,"",f.MediaID,f.Kind)
 }

@@ -4,6 +4,7 @@ import (
  "EverythingSuckz/fsb/config"
  "EverythingSuckz/fsb/internal/cloud"
  "net/http/httptest"
+ "net/http"
  "path/filepath"
  "strings"
  "testing"
@@ -17,13 +18,14 @@ func TestCloudPrivateRoutes(t *testing.T){
  config.ValueOf.Host="https://example.invalid"
  gin.SetMode(gin.TestMode);r:=gin.New();Load(zap.NewNop(),r)
  for _,method:=range []string{"GET","HEAD"} {
-  for _,path:=range []string{"/cloud/file/1","/cloud/file/1/Example%20File.pdf"} {
+  for _,path:=range []string{"/cloud/file/1","/cloud/file/1/Example%20File.pdf","/cloud/file/1/movie.mp4?watch=true"} {
    req:=httptest.NewRequest(method,path,nil);w:=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=401{t.Fatalf("%s %s got %d",method,path,w.Code)}
   }
-  for _,path:=range []string{"/cloud/share/invalid","/cloud/share/invalid/Example%20File.pdf"} {
+  for _,path:=range []string{"/cloud/share/invalid","/cloud/share/invalid/Example%20File.pdf","/cloud/share/invalid/movie.mp4?watch=true"} {
    req:=httptest.NewRequest(method,path,nil);w:=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=403{t.Fatalf("%s %s got %d",method,path,w.Code)}
   }
  }
+ f,e:=s.Put(cloud.File{Channel:202,Message:7,MediaID:88,Kind:"document",Name:"Some Movie.mp4",Size:4<<30,MIME:"video/mp4"});if e!=nil{t.Fatal(e)}
  req:=httptest.NewRequest("GET","/cloud/file/1",nil);w:=httptest.NewRecorder()
  req=httptest.NewRequest("GET","/cloud/",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=303{t.Fatalf("got %d",w.Code)}
  token,e:=s.Token(22,"login",0,time.Minute);if e!=nil{t.Fatal(e)}
@@ -33,4 +35,15 @@ func TestCloudPrivateRoutes(t *testing.T){
  cookies:=w.Result().Cookies();if len(cookies)!=1||!cookies[0].Secure||!cookies[0].HttpOnly{t.Fatal("unsafe cookie")}
  if got:=call("https://example.invalid").Code;got!=403{t.Fatal("replayed login")}
  req=httptest.NewRequest("GET","/cloud/",nil);req.AddCookie(cookies[0]);w=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=200||!strings.Contains(w.Body.String(),"My file library"){t.Fatalf("dashboard got %d",w.Code)}
+ // The watch page must not fetch Telegram media until the browser requests raw bytes.
+ private:=cloud.FilePath(f)+"?watch=true"
+ req=httptest.NewRequest("GET",private,nil);req.AddCookie(cookies[0]);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=200||!strings.Contains(w.Body.String(),"video.min.js")||!strings.Contains(w.Body.String(),"Some%20Movie.mp4"){t.Fatalf("private watch got %d: %s",w.Code,w.Body.String())}
+ shared,e:=s.Token(22,"share",f.ID,time.Hour);if e!=nil{t.Fatal(e)}
+ req=httptest.NewRequest("GET",cloud.SharePath(shared,f)+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=200||!strings.Contains(w.Body.String(),"Temporary share"){t.Fatalf("share watch got %d",w.Code)}
+ t.Setenv("CLOUD_ALLOWED_ORIGINS","https://legacy.invalid")
+ legacy,e:=s.Token(22,"login",0,time.Minute);if e!=nil{t.Fatal(e)}
+ req=httptest.NewRequest("POST","/cloud/login",strings.NewReader("token="+legacy));req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Origin","https://legacy.invalid");w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=http.StatusNoContent{t.Fatalf("legacy login got %d",w.Code)}
 }
