@@ -31,11 +31,12 @@ func TestWelcomeRoles(t *testing.T) {
 func TestFilePresentation(t *testing.T) {
 	f := cloud.File{ID: 17, Name: "video.mkv", Size: 4*1024*1024*1024}
 	for _, shared := range []bool{false,true} {
-		link := "https://example.com/cloud/file/17"
+		link := "https://example.com/cloud/link/example/video.mkv"
 		if shared { link = "https://example.com/cloud/share/example" }
 		text, keyboard := filePresentation(f,link,shared)
 		if !strings.Contains(text, "4.00 GB") || !strings.Contains(text,link+"?d=true") { t.Fatal(text) }
-		if strings.Contains(text,"Anyone with this link") != shared { t.Fatal(text) }
+		if !strings.Contains(text,"Anyone with this link") || strings.Contains(text,"Expires in 24 hours") != shared { t.Fatal(text) }
+		if !shared && !strings.Contains(text,"No sign-in required") { t.Fatal(text) }
 		if len(keyboard.Rows)!=1 || len(keyboard.Rows[0].Buttons)!=2 { t.Fatal("Expected two buttons") }
 		for i, want := range []string{link+"?watch=true",link+"?d=true"} {
 			btn,ok := keyboard.Rows[0].Buttons[i].(*tg.KeyboardButtonURL)

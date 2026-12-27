@@ -19,7 +19,7 @@ import (
 
 func reply(ctx *ext.Context,u *ext.Update,text string){_,_=ctx.Reply(u,ext.ReplyTextString(text),&ext.ReplyOpts{NoWebpage:true})}
 func (m *command) LoadCloud(d dispatcher.Dispatcher){
- for _,name:=range []string{"web","files","search","recent","share","adduser","removeuser","permissions","users","request","requests","reject","channels","addchannel","storage","sync","settings"}{
+ for _,name:=range []string{"web","files","search","recent","link","share","unlink","adduser","removeuser","permissions","users","request","requests","reject","channels","addchannel","storage","sync","settings"}{
   h:=handlers.NewCommand(name,cloudCommand);h.Outgoing=false;d.AddHandler(h)
  }
 }
@@ -49,7 +49,11 @@ func cloudCommand(ctx *ext.Context,u *ext.Update)error{
   list,e:=s.List(q,"",0,page);if e!=nil{reply(ctx,u,"Search unavailable.");break}
   var b strings.Builder;fmt.Fprintf(&b,"Files • page %d\n",page+1)
   for _,f:=range list{n:=[]rune(f.Name);if len(n)>80{n=n[:80]};fmt.Fprintf(&b,"#%d %s (%d bytes)\n",f.ID,string(n),f.Size)}
-  if len(list)==0{b.WriteString("No matching files.\n")};fmt.Fprintf(&b,"/files %d for next page\n/share ID for temporary direct link; /web for dashboard.",page+1);reply(ctx,u,b.String())
+  if len(list)==0{b.WriteString("No matching files.\n")};fmt.Fprintf(&b,"/files %d for next page\n/link ID for a direct link; /share ID for a 24-hour link; /web for dashboard.",page+1);reply(ctx,u,b.String())
+ case "link":
+  if len(args)!=1{reply(ctx,u,"Usage: /link FILE_ID (anyone with the link can access; no sign-in)");break}
+  f,e:=s.File(parseID(args[0]));if e!=nil{reply(ctx,u,"File not found.");break}
+  replyFile(ctx,u,f)
  case "share":
   if len(args)!=1{reply(ctx,u,"Usage: /share FILE_ID (anyone with the link can access for 24 hours)");break}
   f,e:=s.File(parseID(args[0]));if e!=nil{reply(ctx,u,"File not found.");break}
@@ -58,6 +62,9 @@ func cloudCommand(ctx *ext.Context,u *ext.Update)error{
  default:
   if !owner{reply(ctx,u,"Only the owner can manage users and channels.");return dispatcher.EndGroups}
   switch cmd{
+  case "unlink":
+   if len(args)!=1||parseID(args[0])<=0{reply(ctx,u,"Usage: /unlink FILE_ID");break}
+   if e:=s.RevokePublicLink(id,parseID(args[0]));e!=nil{reply(ctx,u,"Unable to revoke link.")}else{reply(ctx,u,"Permanent link revoked. /link can issue a new one. Existing transfers may finish.")}
   case "adduser","permissions":
    if len(args)==0&&cmd=="adduser"{pending.Lock();pending.uid=id;pending.until=time.Now().Add(2*time.Minute);pending.Unlock();reply(ctx,u,"Send the numeric Telegram user ID. Upload is enabled by default; use /permissions ID off to disable.");break}
    if len(args)<1||len(args)>2{reply(ctx,u,"Usage: /"+cmd+" ID [on|off]");break}

@@ -26,11 +26,11 @@ func filePresentation(f cloud.File, link string, shared bool) (string, *tg.Reply
 	if f.Size <= 0 {
 		size = "Unknown"
 	}
-	access := fmt.Sprintf("🔐 ᴀᴄᴄᴇꜱꜱ: Private\nSign in using /web.\n/share %d — Create a 24-hour share link.", f.ID)
+	access := "🔓 ᴀᴄᴄᴇꜱꜱ: Link holders · No sign-in required\nAnyone with this link can access the file."
 	if shared {
 		access = "🔓 ᴀᴄᴄᴇꜱꜱ: Shareable · Expires in 24 hours\nAnyone with this link can access the file."
 	}
-	body := fmt.Sprintf("⛓️‍💥 ᴅᴏᴡɴʟᴏᴀᴅ / ꜱᴛʀᴇᴀᴍ ʟɪɴᴋꜱ\n\n📝 ꜰɪʟᴇɴᴀᴍᴇ: %s\n📂 ꜱɪᴢᴇ: %s\n\n🔰 ᴅᴅʟ: %s\n\n%s\n\n%s", name, size, download, access, brandFooter)
+	body := fmt.Sprintf("⛓️‍💥 ᴅᴏᴡɴʟᴏᴀᴅ / ꜱᴛʀᴇᴀᴍ ʟɪɴᴋꜱ\n\n📝 ꜰɪʟᴇɴᴀᴍᴇ: %s\n📂 ꜱɪᴢᴇ: %s\n🆔 ꜰɪʟᴇ ɪᴅ: %d\n\n🔰 ᴅᴅʟ: %s\n\n%s\n\n%s", name, size, f.ID, download, access, brandFooter)
 	return body, &tg.ReplyInlineMarkup{Rows: []tg.KeyboardButtonRow{
 		{Buttons: []tg.KeyboardButtonClass{
 			&tg.KeyboardButtonURL{Text: "🌐 ꜱᴛʀᴇᴀᴍ", URL: link + "?watch=true"},
@@ -40,7 +40,16 @@ func filePresentation(f cloud.File, link string, shared bool) (string, *tg.Reply
 }
 
 func replyFile(ctx *ext.Context, u *ext.Update, f cloud.File) {
-	link := strings.TrimRight(config.ValueOf.Host, "/") + cloud.FilePath(f)
+	peer, ok := u.EffectiveMessage.PeerID.(*tg.PeerUser)
+	if !ok {
+		return
+	}
+	token, err := cloud.DB.PublicLink(peer.UserID, f.ID)
+	if err != nil {
+		reply(ctx, u, fmt.Sprintf("File #%d is saved. Use /link %d to retry link generation.", f.ID, f.ID))
+		return
+	}
+	link := strings.TrimRight(config.ValueOf.Host, "/") + cloud.PublicPath(token, f)
 	replyFileCard(ctx, u, f, link, false)
 }
 
