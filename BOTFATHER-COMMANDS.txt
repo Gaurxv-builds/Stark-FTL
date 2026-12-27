@@ -4,5 +4,6 @@ files - 📂 Browse saved files
 search - 🔎 Search files by name
 recent - 🕘 View recent files
 web - 🌐 Open private dashboard
+link - 🔗 Get direct file link by ID
 share - 🔗 Generate a 24-hour share link
 request - 🔐 Request access
