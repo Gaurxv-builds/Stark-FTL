@@ -29,3 +29,8 @@ func FilePath(f File) string {
 func SharePath(token string, f File) string {
 	return "/cloud/share/" + url.PathEscape(token) + "/" + filenameSegment(f.Name)
 }
+
+// PublicPath contains an opaque, file-scoped capability, not an enumerable ID.
+func PublicPath(token string, f File) string {
+	return "/cloud/link/" + url.PathEscape(token) + "/" + filenameSegment(f.Name)
+}
