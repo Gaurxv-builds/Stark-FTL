@@ -32,3 +32,22 @@ Keep original LOG_CHANNEL as read-only legacy archive. Existing /stream/:message
 - This version uses command-based access requests (not inline approval buttons). The dashboard is a server-rendered paginated file listing; channel and user administration is through Telegram commands. No web uploads, only Telegram uploads. Search covers indexed metadata, not unindexed history.
 - New private links intentionally require a dashboard session; explicitly issued share links are public to holders until expiry/revocation. Legacy links remain publicly usable by holders. Revocation blocks new requests rather than aborting an existing transfer.
 - Concurrent streams and scanning are bounded, but RAM/CPU and a 4 GB transfer are not benchmarked. Automatic backlog resume requires owner /sync; scan cursor persists. Do not use public indexing for protected content.
+
+### Browser player and cache
+The Stream button appends `?watch=true` to the existing named file/share path.
+Video.js 8.24.2 is self-hosted in the container (Apache-2.0); native controls
+remain available if the script fails. Raw URLs, old ID-only URLs, and
+`?d=true` downloads remain unchanged. Browser codec support is still required.
+No transcoding or persistent video cache is used.
+
+Metadata cache: 10 MiB RAM (one-hour entry expiration); Telegram retains actual
+file data. Streaming concurrency is capped at 4 fetches, queued buffer setting
+at 8 blocks, and up to 3 requests are admitted simultaneously. Each block is
+at most 1 MiB; the bounded payload working set is roughly 39 MiB across three
+streams, excluding networking, Go/runtime and Telegram overhead. The 1 GiB
+disk limit is for application, SQLite/session metadata and other server files.
+A multi-GiB file is fetched in chunks and never written as a full local file.
+
+Set HOST to the canonical HTTPS origin only after DNS and TLS are verified.
+CLOUD_ALLOWED_ORIGINS accepts comma-separated explicit previous HTTPS origins
+for dashboard sign-in; it does not bypass the Telegram session or share token.
