@@ -42,9 +42,9 @@ func welcomeText(name string, allowed, upload, owner bool, source string) string
 		if upload {
 			b.WriteString("• Send or forward a file.\n• Generate download and streaming links.\n")
 		}
-		b.WriteString("• Browse and search stored files.\n\n⚡ ǫᴜɪᴄᴋ ᴄᴏᴍᴍᴀɴᴅꜱ\n\n/files — Browse files\n/search — Search files\n/recent — Recent uploads\n/web — Open dashboard\n/share — Generate shareable link\n/help — View all commands\n")
+		b.WriteString("• Browse and search stored files.\n\n⚡ ǫᴜɪᴄᴋ ᴄᴏᴍᴍᴀɴᴅꜱ\n\n/files — Browse files\n/search — Search files\n/recent — Recent uploads\n/web — Open dashboard\n/link ID — Get a direct link (no sign-in)\n/share — Generate a 24-hour share link\n/help — View all commands\n")
 		if owner {
-			b.WriteString("\n🛡️ ᴏᴡɴᴇʀ ᴄᴏɴᴛʀᴏʟꜱ\n\n/adduser — Authorize a user\n/removeuser — Revoke access\n/permissions — Set upload permissions\n/users — List authorized users\n/requests — Review access requests\n/reject — Reject an access request\n/channels — List channels\n/addchannel — Register a channel\n/storage — Change storage channel\n/sync — Import or resume file indexing\n/settings — Channel settings\n/stats — Server statistics\n")
+			b.WriteString("\n🛡️ ᴏᴡɴᴇʀ ᴄᴏɴᴛʀᴏʟꜱ\n\n/adduser — Authorize a user\n/removeuser — Revoke access\n/permissions — Set upload permissions\n/users — List authorized users\n/requests — Review access requests\n/reject — Reject an access request\n/channels — List channels\n/addchannel — Register a channel\n/storage — Change storage channel\n/sync — Import or resume file indexing\n/unlink ID — Revoke permanent file link\n/settings — Channel settings\n/stats — Server statistics\n")
 			b.WriteString("\n🔐 Access: Owner · Upload enabled\n")
 		} else if upload {
 			b.WriteString("\n🔐 Access: Authorized · Upload enabled\n")

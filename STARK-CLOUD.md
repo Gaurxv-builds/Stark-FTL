@@ -16,7 +16,7 @@ Keep original LOG_CHANNEL as read-only legacy archive. Existing /stream/:message
 
 ## Telegram presentation
 - /start and /help welcome the user by username (or first name), show commands appropriate to their role, and include Gaurxv Verse branding. Unauthorized users see the access request command only.
-- Upload responses and /share use a filename, formatted file size, direct download URL, and two inline URL buttons for stream and download. Private links still require /web sign-in; only explicit /share links are transferable. A stream button opens the media URL; playback depends on the browser and media format.
+- Upload responses and /share use a filename, formatted file size, direct download URL, and two inline URL buttons for stream and download. New upload responses issue a durable, opaque direct link without browser sign-in. Use /link ID to issue or retrieve the link for an already-indexed file. /unlink ID (owner) revokes that permanent direct link; a subsequent /link issues a new token. Existing numbered dashboard URLs stay private to prevent enumeration; /share still creates a 24-hour transferable link. A stream button opens the media URL; playback depends on the browser and media format.
 - BOTFATHER-COMMANDS.txt is the ready-to-paste standard menu. Owner commands appear in the owner welcome only; access remains validated server-side.
 
 ## Setup and release
@@ -30,7 +30,7 @@ Keep original LOG_CHANNEL as read-only legacy archive. Existing /stream/:message
 - No Go compiler, Go module download or Docker daemon in this execution environment. These source changes have not been compiled; CI and live testing are mandatory before deployment.
 - Peer access for historical messages depends on Telegram permissions and access-hash availability; an admin channel update may be needed to populate the bot's peer cache. No personal account session is needed by the design.
 - This version uses command-based access requests (not inline approval buttons). The dashboard is a server-rendered paginated file listing; channel and user administration is through Telegram commands. No web uploads, only Telegram uploads. Search covers indexed metadata, not unindexed history.
-- New private links intentionally require a dashboard session; explicitly issued share links are public to holders until expiry/revocation. Legacy links remain publicly usable by holders. Revocation blocks new requests rather than aborting an existing transfer.
+- The dashboard and old numbered URLs remain private. New upload and /link links are unguessable, no-sign-in capabilities for one file, not a grant to browse the library. Permanent links remain valid until the owner revokes them via /unlink or an indexed message changes media; removing a user does not revoke an existing permanent file link. /share links expire in 24 hours and are revoked when their issuer is removed. Never publish links to sensitive files. Existing active transfers may finish.
 - Concurrent streams and scanning are bounded, but RAM/CPU and a 4 GB transfer are not benchmarked. Automatic backlog resume requires owner /sync; scan cursor persists. Do not use public indexing for protected content.
 
 ### Browser player and cache
@@ -51,3 +51,5 @@ A multi-GiB file is fetched in chunks and never written as a full local file.
 Set HOST to the canonical HTTPS origin only after DNS and TLS are verified.
 CLOUD_ALLOWED_ORIGINS accepts comma-separated explicit previous HTTPS origins
 for dashboard sign-in; it does not bypass the Telegram session or share token.
+
+Audio and subtitle controls use the native or Video.js track lists. The player labels detected language tracks and offers one selected subtitle or Off. Format and browser support determine which embedded tracks appear; unsupported MKV/HEVC/audio codecs and bitmap/ASS subtitles may require an external player. No server-side transcoding or extraction is enabled on this small instance.

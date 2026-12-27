@@ -2,6 +2,8 @@ name: Stark Cloud validation and image
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,10 +21,12 @@ jobs:
           cache: true
       - run: go test ./...
       - run: go vet ./...
+      - run: node --test checks/player-tracks.test.cjs
       - name: Build validated container
         run: |
           docker build --label org.opencontainers.image.source=https://github.com/Gaurxv-builds/Stark-FTL --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.licenses=AGPL-3.0-only -t "ghcr.io/gaurxv-builds/stark-ftl:$GITHUB_SHA" .
       - name: Publish commit-pinned image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

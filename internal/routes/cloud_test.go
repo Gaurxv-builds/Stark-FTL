@@ -42,6 +42,20 @@ func TestCloudPrivateRoutes(t *testing.T){
  shared,e:=s.Token(22,"share",f.ID,time.Hour);if e!=nil{t.Fatal(e)}
  req=httptest.NewRequest("GET",cloud.SharePath(shared,f)+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
  if w.Code!=200||!strings.Contains(w.Body.String(),"Temporary share"){t.Fatalf("share watch got %d",w.Code)}
+ // No cookie or session required for an opaque public link; numeric IDs
+ // remain private so the entire archive cannot be enumerated.
+ publicToken,e:=s.PublicLink(22,f.ID);if e!=nil{t.Fatal(e)}
+ public:=cloud.PublicPath(publicToken,f)
+ req=httptest.NewRequest("GET",public+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=200||!strings.Contains(w.Body.String(),"No sign-in")||!strings.Contains(w.Body.String(),"audio-track")||!strings.Contains(w.Body.String(),"subtitle-track")||!strings.Contains(w.Body.String(),public+"?d=true"){t.Fatalf("public player got %d",w.Code)}
+ // Invalid and revoked direct links fail before accessing Telegram, even for HEAD.
+ for _,method:=range []string{"GET","HEAD"} {
+  req=httptest.NewRequest(method,"/cloud/link/invalid/file.mp4?d=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+  if w.Code!=404{t.Fatalf("invalid link %s got %d",method,w.Code)}
+ }
+ if e=s.RevokePublicLink(11,f.ID);e!=nil{t.Fatal(e)}
+ req=httptest.NewRequest("GET",public+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=404{t.Fatalf("revoked link got %d",w.Code)}
  t.Setenv("CLOUD_ALLOWED_ORIGINS","https://legacy.invalid")
  legacy,e:=s.Token(22,"login",0,time.Minute);if e!=nil{t.Fatal(e)}
  req=httptest.NewRequest("POST","/cloud/login",strings.NewReader("token="+legacy));req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Origin","https://legacy.invalid");w=httptest.NewRecorder();r.ServeHTTP(w,req)
