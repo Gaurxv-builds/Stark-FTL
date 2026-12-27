@@ -16,7 +16,7 @@ import (
 var dashboard string
 //go:embed login.html
 var loginHTML string
-var dashboardTemplate=template.Must(template.New("dashboard").Parse(dashboard))
+var dashboardTemplate=template.Must(template.New("dashboard").Funcs(template.FuncMap{"filePath":cloud.FilePath}).Parse(dashboard))
 var downloadSlots=make(chan struct{},3)
 
 func(e *allRoutes) LoadCloud(r *Route){
@@ -49,8 +49,12 @@ func(e *allRoutes) LoadCloud(r *Route){
  })
  g.GET("/file/:id",privateFile)
  g.HEAD("/file/:id",privateFile)
+ g.GET("/file/:id/:filename",privateFile)
+ g.HEAD("/file/:id/:filename",privateFile)
  g.GET("/share/:token",shareFile)
  g.HEAD("/share/:token",shareFile)
+ g.GET("/share/:token/:filename",shareFile)
+ g.HEAD("/share/:token/:filename",shareFile)
 }
 func sameOrigin(c *gin.Context)bool{return c.GetHeader("Origin")==strings.TrimRight(config.ValueOf.Host,"/")}
 func session(c *gin.Context)(int64,bool){t,e:=c.Cookie("stark_session");if e!=nil{return 0,false};u,_,e:=cloud.DB.Verify(t,"session");return u,e==nil}
