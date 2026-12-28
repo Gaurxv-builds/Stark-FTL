@@ -5,6 +5,7 @@
 <meta name="referrer" content="no-referrer">
 <title>{{.Name}} · Stark Cloud</title>
 <link rel="stylesheet" href="/cloud/assets/video-js.min.css">
+<script type="importmap">{"imports":{"mediabunny":"/cloud/assets/audio/mediabunny.min.mjs"}}</script>
 <style>
 :root{color-scheme:dark;--bg:#0e1018;--panel:#191c29;--edge:#303448;--text:#f4f5ff;--muted:#a8aec2;--accent:#a6acff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
@@ -29,6 +30,12 @@ footer{margin-top:32px;font-size:12px}.vjs-big-play-centered .vjs-big-play-butto
 <label for="audio-track">🔊 Audio language<select id="audio-track" disabled><option>Checking available audio…</option></select></label>
 <label for="subtitle-track">💬 Subtitles<select id="subtitle-track" disabled><option value="off">Off</option></select></label>
 </div>
+<div class="actions"><button id="fix-audio" type="button">🔊 Fix silent audio / choose audio track</button></div>
+<div id="compat-controls" hidden><div class="tracks">
+<label>Compatibility audio<select id="compat-tracks" aria-label="Compatibility audio track"></select></label>
+<label>Audio volume<input id="compat-volume" aria-label="Compatibility audio volume" type="range" min="0" max="1" step="0.05" value="0.9"></label>
+</div></div>
+<p class="track-note" id="compat-status" role="status">If video plays without sound, enable compatibility audio (AC-3, E-AC-3, DTS).</p>
 <p class="track-note" id="track-note" role="status">Available tracks depend on the media format and browser decoder.</p>
 <h1>{{.Name}}</h1><div class="meta">{{.Size}} · {{if eq .Access "temporary"}}Temporary share{{else if eq .Access "public"}}Direct link · No sign-in{{else}}Private file{{end}}</div>
 <div class="actions"><a class="primary" href="{{.Raw}}?d=true">↓ Download</a><a id="raw" href="{{.Raw}}">Open raw stream</a><button id="copy" type="button">Copy stream link</button></div>
@@ -42,4 +49,8 @@ let player;
 try{if(window.videojs){player=videojs(video,{playbackRates:[0.5,0.75,1,1.25,1.5,2],preload:'metadata',html5:{vhs:{overrideNative:false}}});player.on('error',fail)}}catch(e){video.controls=true}
 if(window.StarkTracks){StarkTracks.attach(player,video,document.getElementById('audio-track'),document.getElementById('subtitle-track'),document.getElementById('track-note'))}
 document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);notice.textContent='Stream link copied.'}catch(e){notice.textContent='Copy failed. Use the Open raw stream link.'}};
+</script><script type="module">
+import {install} from '/cloud/assets/audio-compat.mjs';
+const tech = document.querySelector('.stage video');
+if(tech) install({video:tech,raw:document.getElementById('raw').href,button:document.getElementById('fix-audio'),tracks:document.getElementById('compat-tracks'),volume:document.getElementById('compat-volume'),status:document.getElementById('compat-status'),controls:document.getElementById('compat-controls')});
 </script></body></html>

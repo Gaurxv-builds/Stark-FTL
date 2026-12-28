@@ -53,3 +53,17 @@ CLOUD_ALLOWED_ORIGINS accepts comma-separated explicit previous HTTPS origins
 for dashboard sign-in; it does not bypass the Telegram session or share token.
 
 Audio and subtitle controls use the native or Video.js track lists. The player labels detected language tracks and offers one selected subtitle or Off. Format and browser support determine which embedded tracks appear; unsupported MKV/HEVC/audio codecs and bitmap/ASS subtitles may require an external player. No server-side transcoding or extraction is enabled on this small instance.
+
+### Browser-side audio compatibility
+The optional Fix silent audio control uses [Mediabunny 1.66.8](https://github.com/Vanilagy/mediabunny)
+and its AC-3/E-AC-3 and DTS extensions. They demux the same-origin range URL
+and decode audio in the browser; the existing native video pipeline is untouched.
+The separate audio track/volume controls are enabled after discovery. Audio is
+scheduled against the video's playback clock, canceled on pause/seek/stall and
+restarted on playback or audio track changes. The HTTP source uses one parallel
+request and an 8 MiB browser cache; the audio pass may consume additional network
+bandwidth. No additional server-side media processing or full-file downloads.
+Browser codec and WebAudio support still vary; use native mode or an external
+player if synchronization or decoding fails. Native subtitles remain unchanged.
+The package source and build instructions are published at the upstream repository
+for the exact version; MPL-2.0 and FFmpeg LGPL license notices are included in the image.
