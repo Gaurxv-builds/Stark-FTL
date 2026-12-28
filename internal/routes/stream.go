@@ -139,7 +139,7 @@ func streamHeaders(ctx *gin.Context,size int64,mimeType,name string)(start,end i
  ctx.Header("Content-Type",mimeType)
  ctx.Header("Content-Length",strconv.FormatInt(end-start+1,10))
  disposition:="inline"
- if ctx.Query("d")=="true"||!(strings.HasPrefix(mimeType,"video/")||strings.HasPrefix(mimeType,"audio/")||mimeType=="application/pdf"||mimeType=="image/jpeg"||mimeType=="image/png"||mimeType=="image/gif"||mimeType=="image/webp"){disposition="attachment"}
+ if ctx.GetBool("forceDownload")||ctx.Query("d")=="true"||!(strings.HasPrefix(mimeType,"video/")||strings.HasPrefix(mimeType,"audio/")||mimeType=="application/pdf"||mimeType=="image/jpeg"||mimeType=="image/png"||mimeType=="image/gif"||mimeType=="image/webp"){disposition="attachment"}
  ctx.Header("Content-Disposition",fileDisposition(disposition,name))
  return
 }

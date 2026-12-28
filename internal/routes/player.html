@@ -38,7 +38,7 @@ footer{margin-top:32px;font-size:12px}.vjs-big-play-centered .vjs-big-play-butto
 <p class="track-note" id="compat-status" role="status">If video plays without sound, enable compatibility audio (AC-3, E-AC-3, DTS).</p>
 <p class="track-note" id="track-note" role="status">Available tracks depend on the media format and browser decoder.</p>
 <h1>{{.Name}}</h1><div class="meta">{{.Size}} · {{if eq .Access "temporary"}}Temporary share{{else if eq .Access "public"}}Direct link · No sign-in{{else}}Private file{{end}}</div>
-<div class="actions"><a class="primary" href="{{.Raw}}?d=true">↓ Download</a><a id="raw" href="{{.Raw}}">Open raw stream</a><button id="copy" type="button">Copy stream link</button></div>
+<div class="actions"><a class="primary" href="{{.Download}}">↓ Download</a><a id="raw" href="{{.Raw}}">Open raw stream</a><button id="copy" type="button">Copy stream link</button></div>
 <p id="notice" class="notice" role="status">Use playback controls to seek, change speed or go fullscreen. If your browser cannot decode this file, download it or open the raw stream in a compatible player. {{if eq .Access "private"}}This private URL requires a signed-in browser; use /link for a direct external-player link.{{else}}No sign-in is needed for this link.{{end}}</p>
 <footer>✨ ᴘᴏᴡᴇʀᴇᴅ ʙʏ ɢᴀᴜʀxᴠ ᴠᴇʀꜱᴇ · <a href="https://github.com/videojs/video.js" rel="noreferrer">Video.js</a></footer>
 </main><script src="/cloud/assets/video.min.js"></script><script src="/cloud/assets/player-tracks.js"></script><script>

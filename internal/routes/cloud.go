@@ -10,6 +10,8 @@ import (
  "os"
  "strconv"
  "strings"
+ "sync"
+ "time"
  "github.com/gin-gonic/gin"
 )
 
@@ -30,14 +32,23 @@ var downloadSlots=make(chan struct{},3)
 func(e *allRoutes) LoadCloud(r *Route){
  if cloud.DB==nil{return}
  g:=r.Engine.Group("/cloud")
- g.Use(func(c *gin.Context){
+ headers:=func(c *gin.Context){
   c.Header("Cache-Control","no-store")
   c.Header("Referrer-Policy","no-referrer")
   c.Header("X-Content-Type-Options","nosniff")
   c.Header("X-Frame-Options","DENY")
   c.Header("Content-Security-Policy","default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
   c.Next()
- })
+ }
+ g.Use(headers)
+ short:=r.Engine.Group("",headers)
+ guard:=&shortGuessGuard{}
+ for _,method:=range []string{"GET","HEAD"} {
+  for _,suffix:=range []string{"/:token","/:token/:filename"} {
+   short.Handle(method,"/s"+suffix,publicFile(guard,"watch"))
+   short.Handle(method,"/d"+suffix,publicFile(guard,"download"))
+  }
+ }
  // Video.js assets are shipped inside the Docker image; no third-party scripts
  // or share-token-bearing requests leave the user's domain.
  g.StaticFile("/assets/video.min.js","/opt/stark-player/video.min.js")
@@ -76,10 +87,10 @@ func(e *allRoutes) LoadCloud(r *Route){
  g.HEAD("/file/:id",privateFile)
  g.GET("/file/:id/:filename",privateFile)
  g.HEAD("/file/:id/:filename",privateFile)
- g.GET("/link/:token",publicFile)
- g.HEAD("/link/:token",publicFile)
- g.GET("/link/:token/:filename",publicFile)
- g.HEAD("/link/:token/:filename",publicFile)
+ g.GET("/link/:token",publicFile(guard,"raw"))
+ g.HEAD("/link/:token",publicFile(guard,"raw"))
+ g.GET("/link/:token/:filename",publicFile(guard,"raw"))
+ g.HEAD("/link/:token/:filename",publicFile(guard,"raw"))
  g.GET("/share/:token",shareFile)
  g.HEAD("/share/:token",shareFile)
  g.GET("/share/:token/:filename",shareFile)
@@ -114,16 +125,39 @@ func shareFile(c *gin.Context){
  _,file,e:=cloud.DB.Verify(c.Param("token"),"share");if e!=nil{c.Status(403);return}
  streamIndexed(c,file,c.Param("token"),"temporary")
 }
-func publicFile(c *gin.Context){
- id,e:=cloud.DB.ResolvePublicLink(c.Param("token"));if e!=nil{c.Status(404);return}
- streamIndexed(c,id,c.Param("token"),"public")
+// A global invalid-code budget is intentional behind a reverse proxy:
+ // it cannot be bypassed by spoofing forwarded IP headers or alternating routes.
+ // Normal successful range requests do not consume the budget.
+type shortGuessGuard struct{ mu sync.Mutex; since time.Time; failures int }
+func(g *shortGuessGuard) resolve(token string, now time.Time)(int64,int){
+ if !cloud.IsShortToken(token){
+  id,e:=cloud.DB.ResolvePublicLink(token);if e!=nil{return 0,404};return id,200
+ }
+ g.mu.Lock();defer g.mu.Unlock()
+ if g.since.IsZero()||now.Sub(g.since)>=time.Minute{g.since=now;g.failures=0}
+ if g.failures>=60{return 0,429}
+ id,e:=cloud.DB.ResolvePublicLink(token)
+ if e!=nil{g.failures++;return 0,404}
+ return id,200
+}
+func publicFile(guard *shortGuessGuard,mode string)gin.HandlerFunc{
+ return func(c *gin.Context){
+  token:=c.Param("token")
+  if mode!="raw"&&!cloud.IsShortToken(token){c.Status(404);return}
+  id,status:=guard.resolve(token,time.Now())
+  if status!=200{if status==429{c.Header("Retry-After","60")};c.Status(status);return}
+  if mode=="watch"{c.Set("forceWatch",true)}
+  if mode=="download"{c.Set("forceDownload",true)}
+  streamIndexed(c,id,token,"public")
+ }
 }
 func streamIndexed(c *gin.Context,id int64,token,access string){
  f,e:=cloud.DB.File(id);if e!=nil{c.Status(404);return}
- if c.Request.Method=="GET"&&c.Query("watch")=="true"&&c.Query("d")!="true"&&strings.HasPrefix(streamMIME(f.MIME,f.Name),"video/"){
+ if c.Request.Method=="GET"&&(c.GetBool("forceWatch")||c.Query("watch")=="true")&&!c.GetBool("forceDownload")&&c.Query("d")!="true"&&strings.HasPrefix(streamMIME(f.MIME,f.Name),"video/"){
   raw:=cloud.FilePath(f);if access=="temporary"{raw=cloud.SharePath(token,f)}else if access=="public"{raw=cloud.PublicPath(token,f)}
+  download:=raw+"?d=true";if access=="public"&&cloud.IsShortToken(token){download=cloud.DownloadPath(token,f)}
   c.Header("Content-Type","text/html; charset=utf-8")
-  data:=struct{Name,Size,Raw,Access string}{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,access}
+  data:=struct{Name,Size,Raw,Access,Download string}{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,access,download}
   if e=playerTemplate.Execute(c.Writer,data);e!=nil{_ = e}
   return
  }
