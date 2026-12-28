@@ -21,7 +21,7 @@ jobs:
           cache: true
       - run: go test ./...
       - run: go vet ./...
-      - run: node --test checks/player-tracks.test.cjs
+      - run: node --test checks/player-tracks.test.cjs checks/audio-compat.test.mjs
       - name: Build validated container
         run: |
           docker build --label org.opencontainers.image.source=https://github.com/Gaurxv-builds/Stark-FTL --label org.opencontainers.image.revision="$GITHUB_SHA" --label org.opencontainers.image.licenses=AGPL-3.0-only -t "ghcr.io/gaurxv-builds/stark-ftl:$GITHUB_SHA" .
