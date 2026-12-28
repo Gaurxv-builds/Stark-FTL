@@ -50,11 +50,14 @@ func TestCloudPrivateRoutes(t *testing.T){
  publicToken,e:=s.PublicLink(22,f.ID);if e!=nil{t.Fatal(e)}
  public:=cloud.PublicPath(publicToken,f)
  req=httptest.NewRequest("GET",public+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
- if w.Code!=200||!strings.Contains(w.Body.String(),"No sign-in")||!strings.Contains(w.Body.String(),"audio-track")||!strings.Contains(w.Body.String(),"subtitle-track")||!strings.Contains(w.Body.String(),public+"?d=true"){t.Fatalf("public player got %d",w.Code)}
+ if w.Code!=200||!strings.Contains(w.Body.String(),"No sign-in")||!strings.Contains(w.Body.String(),"audio-track")||!strings.Contains(w.Body.String(),"subtitle-track")||!strings.Contains(w.Body.String(),cloud.DownloadPath(publicToken,f)){t.Fatalf("public player got %d",w.Code)}
+ req=httptest.NewRequest("GET",cloud.StreamPath(publicToken,f),nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=200||!strings.Contains(w.Body.String(),cloud.DownloadPath(publicToken,f))||!strings.Contains(w.Body.String(),public){t.Fatalf("short player got %d",w.Code)}
  // Invalid and revoked direct links fail before accessing Telegram, even for HEAD.
  for _,method:=range []string{"GET","HEAD"} {
   req=httptest.NewRequest(method,"/cloud/link/invalid/file.mp4?d=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
   if w.Code!=404{t.Fatalf("invalid link %s got %d",method,w.Code)}
+  for _,path:=range []string{"/s/000000/file.mp4","/d/000000/file.mp4"}{req=httptest.NewRequest(method,path,nil);w=httptest.NewRecorder();r.ServeHTTP(w,req);if w.Code!=404{t.Fatalf("invalid short link got %d",w.Code)}}
  }
  if e=s.RevokePublicLink(11,f.ID);e!=nil{t.Fatal(e)}
  req=httptest.NewRequest("GET",public+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
@@ -63,4 +66,19 @@ func TestCloudPrivateRoutes(t *testing.T){
  legacy,e:=s.Token(22,"login",0,time.Minute);if e!=nil{t.Fatal(e)}
  req=httptest.NewRequest("POST","/cloud/login",strings.NewReader("token="+legacy));req.Header.Set("Content-Type","application/x-www-form-urlencoded");req.Header.Set("Origin","https://legacy.invalid");w=httptest.NewRecorder();r.ServeHTTP(w,req)
  if w.Code!=http.StatusNoContent{t.Fatalf("legacy login got %d",w.Code)}
+}
+
+
+func TestShortGuessGuard(t *testing.T){
+ s,e:=cloud.Open(filepath.Join(t.TempDir(),"cloud.db"),11,101,202,nil);if e!=nil{t.Fatal(e)}
+ cloud.DB=s;defer func(){s.Close();cloud.DB=nil}()
+ f,e:=s.Put(cloud.File{Channel:202,Message:7,MediaID:88,Kind:"document",Name:"video.mp4"});if e!=nil{t.Fatal(e)}
+ token,e:=s.PublicLink(11,f.ID);if e!=nil{t.Fatal(e)}
+ guard:=&shortGuessGuard{};now:=time.Now()
+ for i:=0;i<100;i++{if _,status:=guard.resolve(token,now);status!=200{t.Fatal("valid range request consumed budget")}}
+ // An invalid six-character code, distinct from the generated token.
+ bad:="000000";if token==bad{bad="111111"}
+ for i:=0;i<60;i++{if _,status:=guard.resolve(bad,now);status!=404{t.Fatal("invalid guess accepted")}}
+ if _,status:=guard.resolve(token,now);status!=429{t.Fatal("guess budget not enforced")}
+ if _,status:=guard.resolve(token,now.Add(time.Minute));status!=200{t.Fatal("budget did not reset")}
 }
