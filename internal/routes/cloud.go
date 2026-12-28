@@ -8,6 +8,7 @@ import (
  "html/template"
  "net/http"
  "os"
+ "path/filepath"
  "strconv"
  "strings"
  "sync"
@@ -65,6 +66,12 @@ func(e *allRoutes) LoadCloud(r *Route){
    default: c.Status(404)
   }
  })
+ // Static, versioned engine assets contain no file capabilities. Cache these
+ // separately from the no-store watch pages and media bytes.
+ for _,method:=range []string{"GET","HEAD"}{
+  g.Handle(method,"/assets/movi/0.4.1/:name",moviAsset)
+ }
+ g.GET("/player-test",moviDiagnosticPage)
  g.GET("/assets/player-tracks.js",func(c *gin.Context){c.Data(200,"application/javascript; charset=utf-8",[]byte(playerTracksJS))})
  g.GET("/login",func(c *gin.Context){c.Data(200,"text/html; charset=utf-8",[]byte(loginHTML))})
  g.POST("/login",func(c *gin.Context){
@@ -95,6 +102,52 @@ func(e *allRoutes) LoadCloud(r *Route){
  g.HEAD("/share/:token",shareFile)
  g.GET("/share/:token/:filename",shareFile)
  g.HEAD("/share/:token/:filename",shareFile)
+}
+func moviAsset(c *gin.Context){
+ name:=c.Param("name")
+ switch name {
+ case "element.slim.js":c.Header("Content-Type","text/javascript; charset=utf-8")
+ case "movi.wasm":c.Header("Content-Type","application/wasm")
+ case "LICENSE":c.Header("Content-Type","text/plain; charset=utf-8")
+ case "diagnostic.mkv":c.Header("Content-Type","video/x-matroska");if c.Query("download")=="1"{c.Header("Content-Disposition","attachment; filename=stark-dolby-test.mkv")}
+ default:c.Status(404);return
+ }
+ path:="/opt/stark-movi/"+name
+ if _,err:=os.Stat(path);err!=nil{c.Status(404);return}
+ c.Header("Cache-Control","public, max-age=31536000, immutable")
+ // Compression is optional; never return compressed byte ranges.
+ if name=="element.slim.js"||name=="movi.wasm"{
+  c.Header("Vary","Accept-Encoding")
+  if acceptsGzip(c.GetHeader("Accept-Encoding"))&&c.GetHeader("Range")==""{
+   if _,err:=os.Stat(path+".gz");err==nil{path+=".gz";c.Header("Content-Encoding","gzip")}
+  }
+ }
+ c.File(path)
+}
+func acceptsGzip(value string)bool{
+ for _,part:=range strings.Split(value,","){
+  fields:=strings.Split(part,";")
+  if strings.EqualFold(strings.TrimSpace(fields[0]),"gzip"){
+   for _,field:=range fields[1:]{ if k,v,ok:=strings.Cut(strings.TrimSpace(field),"=");ok&&strings.EqualFold(strings.TrimSpace(k),"q"){q,e:=strconv.ParseFloat(strings.TrimSpace(v),64);if e!=nil||q<=0{return false}} }
+   return true
+  }
+ }
+ return false
+}
+type watchPageData struct{Name,Size,Raw,Access,Download string;Movi bool}
+func moviHeaders(c *gin.Context){
+ // All engine and media requests are same-origin; optional isolated fast path.
+ c.Header("Cross-Origin-Opener-Policy","same-origin")
+ c.Header("Cross-Origin-Embedder-Policy","require-corp")
+ c.Header("Content-Security-Policy","default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+}
+// A small generated test tone, two languages and one text cue, no user media.
+func moviDiagnosticPage(c *gin.Context){
+ const raw="/cloud/assets/movi/0.4.1/diagnostic.mkv"
+ movi:=c.Query("engine")!="native"
+ if movi{moviHeaders(c)}
+ c.Header("Content-Type","text/html; charset=utf-8")
+ _=playerTemplate.Execute(c.Writer,watchPageData{"Synthetic Dolby audio diagnostic","Two test tones and one caption",raw,"public",raw+"?download=1",movi})
 }
 func sameOrigin(c *gin.Context)bool{
  origin:=c.GetHeader("Origin")
@@ -157,7 +210,10 @@ func streamIndexed(c *gin.Context,id int64,token,access string){
   raw:=cloud.FilePath(f);if access=="temporary"{raw=cloud.SharePath(token,f)}else if access=="public"{raw=cloud.PublicPath(token,f)}
   download:=raw+"?d=true";if access=="public"&&cloud.IsShortToken(token){download=cloud.DownloadPath(token,f)}
   c.Header("Content-Type","text/html; charset=utf-8")
-  data:=struct{Name,Size,Raw,Access,Download string}{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,access,download}
+  engine:=c.Query("engine")
+  movi:=engine=="movi"||(engine!="native"&&(strings.EqualFold(filepath.Ext(f.Name),".mkv")||strings.EqualFold(f.MIME,"video/x-matroska")))
+  if movi{moviHeaders(c)}
+  data:=watchPageData{f.Name,fmt.Sprintf("%.2f MiB",float64(f.Size)/(1024*1024)),raw,access,download,movi}
   if e=playerTemplate.Execute(c.Writer,data);e!=nil{_ = e}
   return
  }

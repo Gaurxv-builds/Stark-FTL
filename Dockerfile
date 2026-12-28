@@ -19,6 +19,13 @@ RUN mkdir /audio && mkdir /vendor/mb /vendor/ac3 /vendor/dts \
     && cp -r /vendor/dts/package/licenses /audio/licenses-dts \
     && cp /vendor/ac3/package/LICENSE /audio/LICENSE-ac3 \
     && cp /vendor/dts/package/LICENSE /audio/LICENSE-dts
+# Movi slim ships only its standalone custom element and external WASM.
+# Pin the package, exclude wrappers/extensions and cache only versioned assets.
+RUN mkdir /movi /vendor/movi \
+    && npm pack movi-player@0.4.1 --ignore-scripts \
+    && tar -xzf movi-player-0.4.1.tgz -C /vendor/movi \
+    && cp /vendor/movi/package/dist/element.slim.js /vendor/movi/package/dist/movi.wasm /vendor/movi/package/LICENSE /movi/ \
+    && gzip -9 -k /movi/element.slim.js /movi/movi.wasm
 FROM golang:1.25-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -30,6 +37,8 @@ RUN apk add --no-cache ca-certificates && addgroup -S stark && adduser -S -G sta
 COPY --from=build /stark-cloud /usr/local/bin/stark-cloud
 COPY --from=player /player /opt/stark-player
 COPY --from=player /audio /opt/stark-audio
+COPY --from=player /movi /opt/stark-movi
+COPY checks/movi-dolby-test.mkv /opt/stark-movi/diagnostic.mkv
 WORKDIR /data
 USER stark
 EXPOSE 8080

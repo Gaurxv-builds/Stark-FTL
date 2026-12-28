@@ -68,3 +68,21 @@ Browser codec and WebAudio support still vary; use native mode or an external
 player if synchronization or decoding fails. Native subtitles remain unchanged.
 The package source and build instructions are published at the upstream repository
 for the exact version; MPL-2.0 and FFmpeg LGPL license notices are included in the image.
+
+
+### Unified MKV playback (Movi Player)
+MKV watch URLs default to the self-hosted Movi Player 0.4.1 slim web component
+(https://github.com/MrUjjwalG/movi-player, Apache-2.0). The video and audio are
+demuxed together, with WebCodecs video acceleration where available and FFmpeg
+WASM audio decoding. The built-in settings menu exposes embedded audio and
+subtitles. No simultaneous native video or separate compatibility-audio fetch
+is created. A native-player link reloads the page with the previous Video.js
+pipeline; non-MKV videos default to native and may opt into Movi.
+Only versioned JS and WASM assets use immutable HTTP caching and optional gzip.
+Watch pages and file bytes remain no-store. All assets are served from the same
+domain and the watch page is cross-origin isolated for the optional fast path.
+The raw stream, download URLs, aliases and database are unchanged. Startup and
+codec performance still depend on the browser, device hardware and bitrate.
+The public /cloud/player-test page uses a small generated test clip with two
+synthetic test tones (AC-3 and E-AC-3 5.1) and one text caption. It is provided
+for browser diagnostics without accessing user files. No film or music is included.
