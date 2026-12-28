@@ -34,3 +34,12 @@ func SharePath(token string, f File) string {
 func PublicPath(token string, f File) string {
 	return "/cloud/link/" + url.PathEscape(token) + "/" + filenameSegment(f.Name)
 }
+
+
+// StreamPath opens a watch page; DownloadPath forces an attachment.
+func StreamPath(token string, f File) string {
+ return "/s/" + url.PathEscape(token) + "/" + filenameSegment(f.Name)
+}
+func DownloadPath(token string, f File) string {
+ return "/d/" + url.PathEscape(token) + "/" + filenameSegment(f.Name)
+}
