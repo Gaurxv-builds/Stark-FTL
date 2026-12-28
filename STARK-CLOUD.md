@@ -59,10 +59,11 @@ The optional Fix silent audio control uses [Mediabunny 1.66.8](https://github.co
 and its AC-3/E-AC-3 and DTS extensions. They demux the same-origin range URL
 and decode audio in the browser; the existing native video pipeline is untouched.
 The separate audio track/volume controls are enabled after discovery. Audio is
-scheduled against the video's playback clock, canceled on pause/seek/stall and
-restarted on playback or audio track changes. The HTTP source uses one parallel
-request and an 8 MiB browser cache; the audio pass may consume additional network
-bandwidth. No additional server-side media processing or full-file downloads.
+scheduled against a stable playback clock. It prebuffers four seconds of audio
+before playback, pauses the native video briefly when decoded audio runs low,
+and refills without restarting the decoder on ordinary video stalls. Up to ten
+seconds of decoded audio and a 32 MiB browser range cache are used, with one
+parallel HTTP request. The audio pass may consume additional network bandwidth. No additional server-side media processing or full-file downloads.
 Browser codec and WebAudio support still vary; use native mode or an external
 player if synchronization or decoding fails. Native subtitles remain unchanged.
 The package source and build instructions are published at the upstream repository
