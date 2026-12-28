@@ -4,15 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>{{.Name}} · Stark Cloud</title>
-<link rel="stylesheet" href="/cloud/assets/video-js.min.css">
-<script type="importmap">{"imports":{"mediabunny":"/cloud/assets/audio/mediabunny.min.mjs"}}</script>
+{{if not .Movi}}<link rel="stylesheet" href="/cloud/assets/video-js.min.css">
+<script type="importmap">{"imports":{"mediabunny":"/cloud/assets/audio/mediabunny.min.mjs"}}</script>{{end}}
 <style>
 :root{color-scheme:dark;--bg:#0e1018;--panel:#191c29;--edge:#303448;--text:#f4f5ff;--muted:#a8aec2;--accent:#a6acff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
 header{border-bottom:1px solid var(--edge);padding:18px max(20px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--accent)}
 header strong{font-size:20px;letter-spacing:-.5px}a{color:var(--accent)}main{max-width:1160px;margin:auto;padding:22px 20px 54px}
 .stage{background:#000;border:1px solid var(--edge);overflow:hidden;border-radius:16px;aspect-ratio:16/9}
-.stage video,.stage .video-js{width:100%;height:100%;object-fit:contain}
+.stage video,.stage .video-js,.stage movi-player{display:block;width:100%;height:100%;object-fit:contain}
 h1{font-size:clamp(20px,3vw,30px);margin:22px 0 6px;overflow-wrap:anywhere}.meta,footer{color:var(--muted)}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0}
 .actions a,.actions button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:12px 16px;color:var(--text);border:1px solid var(--edge);border-radius:10px;background:var(--panel);font:inherit;cursor:pointer}
@@ -25,23 +25,42 @@ footer{margin-top:32px;font-size:12px}.vjs-big-play-centered .vjs-big-play-butto
 </head>
 <body><header><strong>◈ Stark Cloud</strong>{{if eq .Access "private"}}<a href="/cloud/">My library</a>{{else}}<span>Shared file</span>{{end}}</header>
 <main>
+{{if .Movi}}
+<div class="stage"><movi-player id="stark-movi" controls playsinline preload="metadata" theme="dark" themecolor="#a6acff" objectfit="contain" buffersize="32" wasmurl="/cloud/assets/movi/0.4.1/movi.wasm" src="{{.Raw}}"></movi-player></div>
+<div class="actions"><a href="?watch=true&amp;engine=native">Use native player instead</a></div>
+<p class="track-note" id="movi-status" role="status">Loading Movi Player. Use the settings menu to select audio and subtitles.</p>
+{{else}}
 <div class="stage"><video id="stark-video" class="video-js vjs-big-play-centered" controls playsinline preload="metadata" src="{{.Raw}}"></video></div>
 <div class="tracks">
 <label for="audio-track">🔊 Audio language<select id="audio-track" disabled><option>Checking available audio…</option></select></label>
 <label for="subtitle-track">💬 Subtitles<select id="subtitle-track" disabled><option value="off">Off</option></select></label>
 </div>
-<div class="actions"><button id="fix-audio" type="button">🔊 Fix silent audio / choose audio track</button></div>
+<div class="actions"><a class="primary" href="?watch=true&amp;engine=movi">Use Movi Player (multi-audio / subtitles)</a><button id="fix-audio" type="button">🔊 Fix silent audio / choose audio track</button></div>
 <div id="compat-controls" hidden><div class="tracks">
 <label>Compatibility audio<select id="compat-tracks" aria-label="Compatibility audio track"></select></label>
 <label>Audio volume<input id="compat-volume" aria-label="Compatibility audio volume" type="range" min="0" max="1" step="0.05" value="0.9"></label>
 </div></div>
 <p class="track-note" id="compat-status" role="status">If video plays without sound, enable compatibility audio (AC-3, E-AC-3, DTS).</p>
 <p class="track-note" id="track-note" role="status">Available tracks depend on the media format and browser decoder.</p>
+{{end}}
 <h1>{{.Name}}</h1><div class="meta">{{.Size}} · {{if eq .Access "temporary"}}Temporary share{{else if eq .Access "public"}}Direct link · No sign-in{{else}}Private file{{end}}</div>
 <div class="actions"><a class="primary" href="{{.Download}}">↓ Download</a><a id="raw" href="{{.Raw}}">Open raw stream</a><button id="copy" type="button">Copy stream link</button></div>
 <p id="notice" class="notice" role="status">Use playback controls to seek, change speed or go fullscreen. If your browser cannot decode this file, download it or open the raw stream in a compatible player. {{if eq .Access "private"}}This private URL requires a signed-in browser; use /link for a direct external-player link.{{else}}No sign-in is needed for this link.{{end}}</p>
-<footer>✨ ᴘᴏᴡᴇʀᴇᴅ ʙʏ ɢᴀᴜʀxᴠ ᴠᴇʀꜱᴇ · <a href="https://github.com/videojs/video.js" rel="noreferrer">Video.js</a></footer>
-</main><script src="/cloud/assets/video.min.js"></script><script src="/cloud/assets/player-tracks.js"></script><script>
+<footer>✨ ᴘᴏᴡᴇʀᴇᴅ ʙʏ ɢᴀᴜʀxᴠ ᴠᴇʀꜱᴇ · {{if .Movi}}<a href="https://github.com/MrUjjwalG/movi-player" rel="noreferrer">Movi Player</a>{{else}}<a href="https://github.com/videojs/video.js" rel="noreferrer">Video.js</a>{{end}}</footer>
+</main>{{if .Movi}}
+<script type="module">
+const movi=document.getElementById('stark-movi'), status=document.getElementById('movi-status');
+movi.addEventListener('statechange',event=>{
+ const state=event.detail;
+ if(state==='buffering')status.textContent='Buffering media…';
+ else if(state==='loading')status.textContent='Reading media tracks…';
+ else if(state==='playing'||state==='ready'||state==='paused')status.textContent='Use the settings menu for audio languages and subtitles.';
+});
+movi.addEventListener('error',()=>{status.textContent='Movi Player could not play this file. Try the native player or download.'});
+try{await import('/cloud/assets/movi/0.4.1/element.slim.js')}catch(e){status.textContent='Movi Player could not load. Please retry or use the native player.'}
+document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);status.textContent='Stream link copied.'}catch(e){status.textContent='Copy the address from your browser.'}};
+</script>
+{{else}}<script src="/cloud/assets/video.min.js"></script><script src="/cloud/assets/player-tracks.js"></script><script>
 const video=document.getElementById('stark-video'),notice=document.getElementById('notice');
 const fail=()=>{notice.classList.add('error');notice.textContent='Playback could not start. The link may have been revoked or expired. This browser may not support the video codec or container (such as MKV, HEVC or DTS). Try Download or Open raw stream in a compatible player.'};
 video.addEventListener('error',fail);
@@ -53,4 +72,4 @@ document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.
 import {install} from '/cloud/assets/audio-compat.mjs';
 const tech = document.querySelector('.stage video');
 if(tech) install({video:tech,raw:document.getElementById('raw').href,button:document.getElementById('fix-audio'),tracks:document.getElementById('compat-tracks'),volume:document.getElementById('compat-volume'),status:document.getElementById('compat-status'),controls:document.getElementById('compat-controls')});
-</script></body></html>
+</script>{{end}}</body></html>

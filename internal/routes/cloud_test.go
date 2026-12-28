@@ -82,3 +82,26 @@ func TestShortGuessGuard(t *testing.T){
  if _,status:=guard.resolve(token,now);status!=429{t.Fatal("guess budget not enforced")}
  if _,status:=guard.resolve(token,now.Add(time.Minute));status!=200{t.Fatal("budget did not reset")}
 }
+
+
+func TestMoviWatchPage(t *testing.T){
+ s,e:=cloud.Open(filepath.Join(t.TempDir(),"cloud.db"),11,101,202,nil);if e!=nil{t.Fatal(e)}
+ cloud.DB=s;defer func(){s.Close();cloud.DB=nil}()
+ gin.SetMode(gin.TestMode);r:=gin.New();Load(zap.NewNop(),r)
+ f,e:=s.Put(cloud.File{Channel:202,Message:7,MediaID:88,Kind:"document",Name:"Dual Audio.mkv",MIME:"video/x-matroska"});if e!=nil{t.Fatal(e)}
+ token,e:=s.PublicLink(11,f.ID);if e!=nil{t.Fatal(e)}
+ get:=func(path string)*httptest.ResponseRecorder{w:=httptest.NewRecorder();r.ServeHTTP(w,httptest.NewRequest("GET",path,nil));return w}
+ for _,path:=range []string{cloud.StreamPath(token,f),cloud.PublicPath(token,f)+"?watch=true"}{
+  w:=get(path);body:=w.Body.String()
+  if w.Code!=200||!strings.Contains(body,"<movi-player")||!strings.Contains(body,"/cloud/assets/movi/0.4.1/element.slim.js")||!strings.Contains(body,cloud.DownloadPath(token,f))||strings.Contains(body,"<video id=")||strings.Contains(body,"audio-compat.mjs"){t.Fatalf("Movi default failed: %d",w.Code)}
+  if w.Header().Get("Cross-Origin-Embedder-Policy")!="require-corp"||w.Header().Get("Cross-Origin-Opener-Policy")!="same-origin"||w.Header().Get("Cache-Control")!="no-store"{t.Fatal("watch policy mismatch")}
+ }
+ w:=get(cloud.StreamPath(token,f)+"?engine=native")
+ if w.Code!=200||!strings.Contains(w.Body.String(),"<video id=")||strings.Contains(w.Body.String(),"<movi-player"){t.Fatal("native fallback failed")}
+ if w:=get("/cloud/player-test");w.Code!=200||!strings.Contains(w.Body.String(),"diagnostic.mkv"){t.Fatal("diagnostic player failed")}
+ if w:=get("/cloud/assets/movi/0.4.1/not-allowed");w.Code!=404{t.Fatal("unknown asset was accepted")}
+}
+func TestMoviGzipNegotiation(t *testing.T){
+ for _,v:=range []string{"gzip","br, gzip","gzip;q=0.5"}{if !acceptsGzip(v){t.Fatalf("rejected %s",v)}}
+ for _,v:=range []string{"","br","gzip;q=0","gzip;q=0.0","gzip;q=bad"}{if acceptsGzip(v){t.Fatalf("accepted %s",v)}}
+}
