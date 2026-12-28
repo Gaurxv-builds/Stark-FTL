@@ -42,6 +42,9 @@ func TestCloudPrivateRoutes(t *testing.T){
  shared,e:=s.Token(22,"share",f.ID,time.Hour);if e!=nil{t.Fatal(e)}
  req=httptest.NewRequest("GET",cloud.SharePath(shared,f)+"?watch=true",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
  if w.Code!=200||!strings.Contains(w.Body.String(),"Temporary share"){t.Fatalf("share watch got %d",w.Code)}
+ // The optional compatibility module is served from the same origin.
+ req=httptest.NewRequest("GET","/cloud/assets/audio-compat.mjs",nil);w=httptest.NewRecorder();r.ServeHTTP(w,req)
+ if w.Code!=200||!strings.Contains(w.Header().Get("Content-Type"),"javascript")||!strings.Contains(w.Body.String(),"AudioBufferSink")||!strings.Contains(w.Header().Get("Content-Security-Policy"),"wasm-unsafe-eval"){t.Fatalf("compatibility asset got %d",w.Code)}
  // No cookie or session required for an opaque public link; numeric IDs
  // remain private so the entire archive cannot be enumerated.
  publicToken,e:=s.PublicLink(22,f.ID);if e!=nil{t.Fatal(e)}

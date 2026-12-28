@@ -22,6 +22,8 @@ var dashboardTemplate=template.Must(template.New("dashboard").Funcs(template.Fun
 var playerHTML string
 //go:embed player-tracks.js
 var playerTracksJS string
+//go:embed audio-compat.mjs
+var audioCompatJS string
 var playerTemplate=template.Must(template.New("player").Parse(playerHTML))
 var downloadSlots=make(chan struct{},3)
 
@@ -33,7 +35,7 @@ func(e *allRoutes) LoadCloud(r *Route){
   c.Header("Referrer-Policy","no-referrer")
   c.Header("X-Content-Type-Options","nosniff")
   c.Header("X-Frame-Options","DENY")
-  c.Header("Content-Security-Policy","default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+  c.Header("Content-Security-Policy","default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
   c.Next()
  })
  // Video.js assets are shipped inside the Docker image; no third-party scripts
@@ -41,6 +43,17 @@ func(e *allRoutes) LoadCloud(r *Route){
  g.StaticFile("/assets/video.min.js","/opt/stark-player/video.min.js")
  g.StaticFile("/assets/video-js.min.css","/opt/stark-player/video-js.min.css")
  g.StaticFile("/assets/LICENSE","/opt/stark-player/LICENSE")
+ // Registered codec workers and the demuxer are self-hosted; explicit MIME
+ // is required for ES module imports on minimal Alpine images.
+ g.GET("/assets/audio-compat.mjs",func(c *gin.Context){c.Data(200,"text/javascript; charset=utf-8",[]byte(audioCompatJS))})
+ g.GET("/assets/audio/:name",func(c *gin.Context){
+  name:=c.Param("name")
+  switch name {
+   case "mediabunny.min.mjs","mediabunny.worker.js","mediabunny-ac3.min.mjs","mediabunny-ac3.worker.js","mediabunny-dts.min.mjs","mediabunny-dts.worker.js":
+    c.Header("Content-Type","text/javascript; charset=utf-8");c.File("/opt/stark-audio/"+name)
+   default: c.Status(404)
+  }
+ })
  g.GET("/assets/player-tracks.js",func(c *gin.Context){c.Data(200,"application/javascript; charset=utf-8",[]byte(playerTracksJS))})
  g.GET("/login",func(c *gin.Context){c.Data(200,"text/html; charset=utf-8",[]byte(loginHTML))})
  g.POST("/login",func(c *gin.Context){
